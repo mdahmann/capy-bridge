@@ -2,7 +2,7 @@
 
 Nothing here creates or changes anything by itself. Every step is one you take on purpose.
 
-**What is verified.** Steps 1 to 3 run on your own machine and are verified for this release, including the optional Wrangler dry run and local D1 database. Steps 5, 7 and 8 were run once on a live Cloudflare account with Wrangler 4.172.1, on a `workers.dev` address with placeholder secrets and placeholder Access settings: the database, schema, secrets and deploy worked as written, `/health` answered ok, the sign-in page showed its notice, and `/approve` refused a request with no Access token. Step 4, step 6 and everything under Connecting ChatGPT are **not yet verified on a live account**: no Access application was created, no owner signed in, no connection was approved and no tool call reached Capy. Those parts are written from Cloudflare's and Capy's documentation. Check each against what you see.
+**What is verified.** Steps 1 to 3 run on your own machine and are verified for this release, including the optional Wrangler dry run and local D1 database. Steps 5, 7 and 8 were run on a live Cloudflare account with Wrangler 4.172.1, on a `workers.dev` address: the database, schema, secrets and deploy worked as written, `/health` answered ok, the sign-in page showed its notice, and `/approve` refused a request with no Access token. Step 6 was run as far as creating the Access application and its policy in the dashboard; with its settings in place `/approve` redirected to the Access login and `/health` stayed ok. Step 4, the owner's sign-in through Access, and everything under Connecting ChatGPT are **not yet verified on a live account**: no owner signed in, no connection was approved and no tool call reached Capy. Check each step against what you see; Cloudflare's dashboard changes.
 
 ## 1. Get the tools
 
@@ -77,13 +77,27 @@ npx wrangler@4.172.1 d1 execute capy-bridge --remote --file=schema.sql
 
 `schema.sql` is the whole schema for a new install. The other `.sql` files and `migrations/` are for databases made by earlier builds and for features that are off; do not apply them.
 
-## 6. Protect the approval page (not yet verified on a live account)
+## 6. Protect the approval page
 
-In the Cloudflare dashboard, under Zero Trust, Access, Applications, add a self-hosted application for `https://<your worker address>/approve` with a policy that admits only your own email. Copy its Application Audience (AUD) tag into `ACCESS_AUD`, your team address `https://<team>.cloudflareaccess.com` into `ACCESS_TEAM_DOMAIN`, and your email into `OWNER_EMAIL`. Without these the Worker refuses every approval.
+Creating the application below was run on a live account. Signing in through it as the owner is **not yet verified on a live account**.
+
+In the Cloudflare dashboard, open **Zero Trust**, then **Access controls**, then **Applications**. (Older dashboards show this as Zero Trust, Access, Applications.)
+
+1. Choose **Create new application**, then **Self-hosted and private**, and continue.
+2. Under Public hostnames, the form offers separate subdomain, domain and path fields. If your `workers.dev` domain is awkward to pick there, choose **Switch to custom input** and type the whole address in one field: `<your worker address>/approve`, without `https://`.
+3. Under Access policies, choose **Create new policy**. Give it a name, leave the action as **Allow**, set the selector to **Emails** and enter your own email address. Add nothing else, and save the policy. It is attached to the application.
+4. Give the application a name and choose **Create**.
+5. Open the application again. On its **Additional settings** tab, choose **AUD tag** and copy the Application Audience (AUD) Tag.
+
+Put that tag into `ACCESS_AUD`, your team address `https://<team>.cloudflareaccess.com` into `ACCESS_TEAM_DOMAIN`, and the email from the policy into `OWNER_EMAIL`. Your team address is where the browser is sent when you open `/approve` once the application exists. Without these three the Worker refuses every approval.
+
+The Worker does not have to be deployed before you create the application; only its address has to be known. After step 8, opening `https://<your worker address>/approve` in a browser should send you to your Access login, while `/health` still answers directly.
 
 ## 7. Fill in the settings and secrets
 
 Replace every example value in `wrangler.jsonc` (see Settings below). Leave `CALLBACK_HOSTS` empty. Then set the two secrets; each command prompts for the value. The Worker does not exist yet, so the first command asks whether to create one with that name and add the secret to it. Answer yes; step 8 then deploys the code to it.
+
+Check that both were stored before you go on: `npx wrangler@4.172.1 secret list` should name both. In one test run these commands failed with a Cloudflare error before the first deploy and stored nothing. If either is missing, or `/health` in step 8 answers 503 with `no_enabled_identity`, run the two `secret put` commands again after deploying.
 
 ```sh
 npx wrangler@4.172.1 secret put CAPY_API_KEY
