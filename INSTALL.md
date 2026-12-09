@@ -1,0 +1,161 @@
+# Installing Capy Bridge
+
+Nothing here creates or changes anything by itself. Every step is one you take on purpose.
+
+**What is verified.** Steps 1 to 3 run on your own machine and are verified for this release, including the optional Wrangler dry run and local D1 database. Steps 4 to 8 touch a real Cloudflare account and are **not yet verified**: they are written from Cloudflare's documentation, and the deployments this code came from uploaded the built Worker through Cloudflare's API instead. Check each against what you see.
+
+## 1. Get the tools
+
+- Node.js 22.13 or newer (tested with 22.23.4).
+- Wrangler, Cloudflare's command-line tool. Use the pinned version through `npx`; nothing is installed globally:
+
+```sh
+npx --yes wrangler@4.172.1 --version
+```
+
+Every Wrangler command below is written as `npx wrangler@4.172.1 ...`.
+
+## 2. Build and test
+
+```sh
+npm ci --ignore-scripts
+npm run contract -- --fetch        # or: npm run contract -- --openapi /path/to/openapi.json
+npm test
+npm run build                      # writes dist/worker.js
+```
+
+### The contract step
+
+The Worker's Capy tools are built from Capy's published API description. That description is Capy's, so it is not in this repository; you obtain it.
+
+- `npm run contract -- --fetch` downloads it from `https://docs.capy.ai/openapi.json`. It runs only when you type it. No lifecycle hook of this project (install, test or build) fetches the description. That is a statement about this project's own scripts only: dependencies such as esbuild have install scripts of their own, which `npm ci --ignore-scripts` skips. The download is one request to that address, sends no key or cookie, follows no redirect, and stops at 4 MB or 30 seconds. Read Capy's terms first; this project gives you no rights in that document.
+- `npm run contract -- --openapi <file>` reads a copy you already have. It must be an ordinary file. Keep it outside this folder; `.gitignore` also covers `openapi*.json` in case it lands here.
+- Either way the description's SHA-256 is checked against the one this release was qualified with, before it is parsed, and the generated `contracts/contract.json` is checked too. The file stays on your machine and is ignored by git.
+- **If the check fails**, Capy has published a newer description than this release knows. Nothing is written, and `npm test` and `npm run build` refuse to run, so a mismatch never produces a Worker. Do not edit the hash. Use a copy of the pinned description if you have one, or wait for a release qualified against the new one. See [contracts/PROVENANCE.md](contracts/PROVENANCE.md).
+
+## 3. Create your configuration file
+
+```sh
+cp wrangler.example.jsonc wrangler.jsonc
+```
+
+This step is required: every later Wrangler command reads `wrangler.jsonc`. It is ignored by git. You replace its example values in steps 5 to 7.
+
+### Try it locally (optional)
+
+```sh
+npx wrangler@4.172.1 deploy --dry-run --outdir .wrangler/dry-run
+npx wrangler@4.172.1 d1 execute capy-bridge-example --local --file=schema.sql
+```
+
+The first command bundles the Worker without contacting Cloudflare. The second creates the whole schema in a local database under `.wrangler/`, using the example database name still in your `wrangler.jsonc`. Both outputs are ignored by git.
+
+## 4. Find the agent's Capy user id (not yet verified)
+
+`ACTOR_ID` is the Capy user id of the account the API key belongs to. List the users the key can see and pick that account's `id`:
+
+```sh
+curl -sS -H "Authorization: Bearer $CAPY_API_KEY" https://api.capy.ai/api/v1/users
+```
+
+Keep the key in an environment variable for this one command; do not paste it into a file.
+
+## 5. Create the database (not yet verified)
+
+```sh
+npx wrangler@4.172.1 login
+npx wrangler@4.172.1 d1 create capy-bridge
+```
+
+Copy the `database_id` it prints into `wrangler.jsonc`, with your own names for the Worker and database. Then create the schema:
+
+```sh
+npx wrangler@4.172.1 d1 execute capy-bridge --remote --file=schema.sql
+```
+
+`schema.sql` is the whole schema for a new install. The other `.sql` files and `migrations/` are for databases made by earlier builds and for features that are off; do not apply them.
+
+## 6. Protect the approval page (not yet verified)
+
+In the Cloudflare dashboard, under Zero Trust, Access, Applications, add a self-hosted application for `https://<your worker address>/approve` with a policy that admits only your own email. Copy its Application Audience (AUD) tag into `ACCESS_AUD`, your team address `https://<team>.cloudflareaccess.com` into `ACCESS_TEAM_DOMAIN`, and your email into `OWNER_EMAIL`. Without these the Worker refuses every approval.
+
+## 7. Fill in the settings and secrets (not yet verified)
+
+Replace every example value in `wrangler.jsonc` (see Settings below). Leave `CALLBACK_HOSTS` empty. Then set the two secrets; each command prompts for the value:
+
+```sh
+npx wrangler@4.172.1 secret put CAPY_API_KEY
+openssl rand -base64 32      # copy the output
+npx wrangler@4.172.1 secret put SUBSCRIPTION_ENCRYPTION_KEY
+```
+
+## 8. Deploy and check (not yet verified)
+
+```sh
+npx wrangler@4.172.1 deploy
+curl -sS https://<your worker address>/health
+```
+
+`/health` answers `{"service":"capy-wake-bridge","status":"ok","problems":[]}`. The service name is an internal identifier and is the same for every install. With no cron trigger, nothing is scanned and nothing is sent; a tool call from an approved connection still calls Capy with the agent's key.
+
+## Settings
+
+| Name | Kind | Value |
+|---|---|---|
+| `DB` | D1 database | this agent's own database |
+| `TARGET` | text | the agent's name in event subscriptions: lowercase letter first, then lowercase letters, digits, `_` or `-`, at most 32 characters. Choose once; see below |
+| `ACTOR_ID` | text | the agent's Capy user id |
+| `CALLBACK_HOSTS` | text | comma-separated hosts that may receive notifications; empty accepts none |
+| `ACCESS_TEAM_DOMAIN` | text | your Access address, `https://<team>.cloudflareaccess.com` |
+| `ACCESS_AUD` | text | the audience tag of the Access application that covers `/approve` |
+| `OWNER_EMAIL` | text | the only login that may approve a connection |
+| `CAPY_API_KEY` | secret | the agent's Capy API key. Every approved connection reads and writes with it, in **every project it can reach**. The default install has no narrower project limit |
+| `SUBSCRIPTION_ENCRYPTION_KEY` | secret | 32 random bytes, base64 (`openssl rand -base64 32`) |
+
+Never put the two secrets in a configuration file.
+
+### Choosing `TARGET`
+
+`TARGET` is part of the identity of every notification the Worker sends, and is used to recognise one it has already sent. **Do not rename it on a running install**: the Worker would treat past events as new. A value outside the pattern disables the Worker (`/health` answers 503) rather than falling back to another name.
+
+## Before you connect anyone
+
+Publish a privacy notice **first**, and set `PRIVACY_NOTICE_URL` and `OPERATOR_CONTACT` before you add the connector to any client. The sign-in page and the approval form show a short notice before anything is approved, with your link once it is set. Adding the connector already stores the client app's registration and a pending sign-in request, before that page is shown, so the notice has to be available beforehand, not only there. The template lists what this release stores and logs. Read [ACCEPTABLE-USE.md](ACCEPTABLE-USE.md).
+
+`POST /register` and `GET /authorize` are public and are capped, not rate-limited. If you serve the Worker from your own Cloudflare zone, consider a rate limiting rule for those two paths; see [SECURITY.md](SECURITY.md). This is optional and untested here.
+
+Keep the defaults: the D1 database private, secrets only as Worker secrets, `/approve` behind Access, no schedule and no callback host. The Worker has no debug or log endpoint; do not add a public one.
+
+## Connecting ChatGPT
+
+1. In ChatGPT, add a connector with the address `https://<your worker>/mcp`.
+2. ChatGPT opens the Worker's sign-in page, which shows a pairing code.
+3. Open `https://<your worker>/approve`, sign in through Access as `OWNER_EMAIL`, and approve that code. Approve only a code you just started yourself.
+4. Ask the assistant to list your Capy projects.
+
+Approving grants that connection ordinary Capy writes as well as reads, with the installed key's reach. It is not a read-only grant, whatever label the client shows.
+
+## Optional settings, all off unless set
+
+| Setting | Effect |
+|---|---|
+| `PRIVACY_NOTICE_URL` | the https address of your privacy notice, linked from the sign-in page and the approval form. Unset, those pages say no notice was published. See [PRIVACY-NOTICE-TEMPLATE.md](PRIVACY-NOTICE-TEMPLATE.md) |
+| `OPERATOR_CONTACT` | a name or address shown on those pages as the operator, at most 200 characters |
+| `BRIDGE_PROFILE_NAME` | the name the agent's messages are labelled with; default is `TARGET` with a capital letter |
+| `CAPY_OPTIONAL_WRITES` | names of newer Capy write tools to list; default none |
+| `CAPY_USAGE_ENABLED`, `RESOURCE_PLANNING_ENABLED`, `BRIDGE_PROFILE_ENABLED` | extra read-only tools; default off |
+| `OAUTH_CLIENTS` | client apps allowed to sign in; default ChatGPT only |
+
+`BRIDGE_IDENTITIES_JSON`, `DOT_ROUTING_ENABLED`, `OWNERSHIP_ENABLED`, `CONTINUITY_ENABLED`, `CONTINUITY_V2_WRITES_ENABLED`, `CREW_CONNECTION_DELEGATION_ENABLED` and `WORKSPACE_AGENTS_JSON` switch on features that are not part of v0.1. Leave them unset.
+
+## Notifications (optional, and unverified in ordinary chats)
+
+This is a separate decision. The Worker can scan Capy once a minute and post a signed notification to a host that subscribed, when an issue the agent is involved in changes or the agent is tagged in a watched thread. A notification is a prompt to re-read Capy, never an instruction.
+
+What has been observed: a compatible host accepting the signed request with HTTP 2xx. What has not: an ordinary ChatGPT chat taking a turn because of it. Do not rely on it.
+
+1. Set `CALLBACK_HOSTS` to the exact host that should receive notifications. Every other destination stays refused. From then on, accepting a subscription posts a signed verification request to that host.
+2. Add the cron trigger `* * * * *`.
+3. Check `/health` and read [docs/RECOVERY.md](docs/RECOVERY.md).
+
+To turn it off again, remove the cron trigger and empty `CALLBACK_HOSTS`.

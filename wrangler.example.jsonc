@@ -1,0 +1,22 @@
+// Example only. Every value here is fake. Not deployed with Wrangler; see INSTALL.md.
+{
+  "name": "capy-bridge-example",
+  "main": "dist/worker.js",
+  "compatibility_date": "2026-11-01",
+  "d1_databases": [
+    { "binding": "DB", "database_name": "capy-bridge-example", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "vars": {
+    // Lowercase, at most 32 characters. Choose once and never rename on a running install.
+    "TARGET": "example-agent",
+    "ACTOR_ID": "user_EXAMPLE",
+    // Empty accepts no callback destination.
+    "CALLBACK_HOSTS": "",
+    "ACCESS_TEAM_DOMAIN": "https://example-team.cloudflareaccess.com",
+    "ACCESS_AUD": "example-access-audience-tag",
+    "OWNER_EMAIL": "owner@example.com"
+  }
+  // No cron trigger: the Worker never scans Capy and never sends a notification.
+  // No feature flag is set: nothing outside v0.1 is enabled.
+  // Secrets are never written here: CAPY_API_KEY and SUBSCRIPTION_ENCRYPTION_KEY are set as Worker secrets.
+}

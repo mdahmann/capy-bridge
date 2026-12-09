@@ -1,0 +1,23 @@
+{
+  "name": "capy-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "contract": "node tools/contract/generate.mjs",
+    "pretest": "node tools/contract/generate.mjs --verify",
+    "pretest:serial": "node tools/contract/generate.mjs --verify",
+    "prebuild": "node tools/contract/generate.mjs --verify",
+    "test": "node --test --test-concurrency=4 tests/*.test.mjs",
+    "test:serial": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

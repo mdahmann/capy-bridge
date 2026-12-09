@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Capy issue activity summary v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "target": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$"
+    },
+    "issueId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$"
+    },
+    "issueCode": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$"
+    },
+    "observedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$"
+    },
+    "authority": {
+      "const": "notification_only_recheck_user_authorization"
+    },
+    "timestampBasis": {
+      "const": "latest_change_observed"
+    },
+    "changes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "changeId": {
+            "type": "string",
+            "pattern": "^evt_[a-f0-9]{64}$"
+          },
+          "name": {
+            "enum": [
+              "capy.issue.mentioned",
+              "capy.issue.assigned",
+              "capy.issue.unassigned",
+              "capy.issue.updated",
+              "capy.issue.comment.created",
+              "capy.issue.comment.updated",
+              "capy.issue.pull_request.changed",
+              "capy.issue.blockers.changed",
+              "capy.issue.subissues.changed"
+            ]
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$"
+          },
+          "sourceKind": {
+            "enum": [
+              "comment",
+              "timeline",
+              "issue_membership",
+              "issue_snapshot"
+            ]
+          },
+          "sourceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$"
+          },
+          "sourceFingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "user",
+                      "thread"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occurredAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$"
+          },
+          "timestampBasis": {
+            "enum": [
+              "source",
+              "observed"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "authority": {
+            "const": "notification_only_recheck_user_authorization"
+          }
+        },
+        "required": [
+          "changeId",
+          "name",
+          "timestamp",
+          "sourceKind",
+          "sourceId",
+          "sourceFingerprint",
+          "actor",
+          "occurredAt",
+          "observedAt",
+          "timestampBasis",
+          "evidence",
+          "authority"
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "target",
+    "projectId",
+    "issueId",
+    "issueCode",
+    "observedAt",
+    "authority",
+    "timestampBasis",
+    "changes"
+  ]
+}

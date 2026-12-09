@@ -1,0 +1,103 @@
+// The owner's approval page. It is meant to sit behind Cloudflare Access, and it checks the Access token itself:
+// a request is the owner's only if it carries a token signed by the account's Access keys, issued for this
+// application, unexpired, and for the owner's email. Without the three Access bindings it refuses everyone.
+import { boundedText, unb64 } from './crypto.mjs';
+import { page, privacyNotice } from './oauth.mjs';
+import { allIdentityEnvironments, approveIdentity, identityId, resolveProfile } from './identities.mjs';
+
+const KEYS_MS = 10 * 60_000, REFETCH_MS = 60_000, SKEW_MS = 60_000;
+let cached = { domain: null, at: 0, tried: 0, keys: new Map() };
+const bytes = part => unb64(part.replace(/-/g, '+').replace(/_/g, '/'));
+const object = part => JSON.parse(new TextDecoder().decode(bytes(part)));
+
+// Access publishes its signing keys per account. They rotate, so an unknown key id fetches them again,
+// at most once a minute. Only a 200 answer that carries at least one key replaces the keys held: a refused,
+// redirected or empty answer leaves them as they were. Keys are used for ten minutes from the start of the
+// fetch that delivered them and no longer, so a failing refresh never extends them.
+async function fetchKeys(domain) {
+  const keys = new Map();
+  try {
+    const response = await fetch(domain + '/cdn-cgi/access/certs', { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+    if (response.status !== 200) { await response.body?.cancel(); return keys; }
+    for (const jwk of (await response.json()).keys ?? []) {
+      if (jwk.kty === 'RSA') keys.set(jwk.kid, await crypto.subtle.importKey('jwk', { kty: 'RSA', n: jwk.n, e: jwk.e }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']));
+    }
+    return keys;
+  } catch { return new Map(); }
+}
+
+// The keys held are shared between requests, and a request waits while they are fetched. So a request works
+// only with a key set it took for its own team address: the one held when it arrived, or the one its fetch
+// delivered. It never reads the shared copy again after waiting, except to take a newer set of the same team.
+// Every request that needs a fetch makes its own, never waiting on one another request started, and a set is
+// published only over an older one of the same team, so a slow answer cannot replace keys fetched after it.
+async function accessKey(env, kid, now) {
+  const domain = env.ACCESS_TEAM_DOMAIN;
+  if (cached.domain !== domain) cached = { domain, at: 0, tried: 0, keys: new Map() };
+  let held = cached;
+  const fresh = set => set.domain === domain && set.keys.size > 0 && now - set.at <= KEYS_MS;
+  if (!fresh(held) || (!held.keys.has(kid) && now - held.tried > REFETCH_MS)) {
+    held.tried = now;
+    const fetched = { domain, at: now, tried: now, keys: await fetchKeys(domain) };
+    if (fetched.keys.size) {
+      if (cached.domain === domain && cached.at < fetched.at) cached = fetched;
+      held = cached.domain === domain && cached.at >= fetched.at ? cached : fetched;
+    }
+  }
+  return fresh(held) ? held.keys.get(kid) : undefined;
+}
+
+export async function isOwner(request, env, now = Date.now()) {
+  if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD || !env.OWNER_EMAIL) return false;
+  const token = request.headers.get('Cf-Access-Jwt-Assertion') ?? '', parts = token.split('.');
+  if (token.length > 8192 || parts.length !== 3) return false;
+  try {
+    const header = object(parts[0]), claims = object(parts[1]);
+    const key = header.alg === 'RS256' && await accessKey(env, header.kid, now);
+    if (!key || !await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, bytes(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]))) return false;
+    // exp is required; nbf and iat are checked when present. All must be numbers, with a minute's allowance for clocks.
+    const from = [claims.nbf, claims.iat].filter(value => value !== undefined);
+    if (!Number.isFinite(claims.exp) || claims.exp * 1000 <= now || !from.every(value => Number.isFinite(value) && value * 1000 <= now + SKEW_MS)) return false;
+    return claims.iss === env.ACCESS_TEAM_DOMAIN && [].concat(claims.aud).includes(env.ACCESS_AUD) &&
+      typeof claims.email === 'string' && claims.email.toLowerCase() === env.OWNER_EMAIL.toLowerCase();
+  } catch { return false; }
+}
+
+const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+function approvalForm(env) {
+  const profiles = allIdentityEnvironments(env);
+  if (!profiles.length) return '<p>No connection profiles are currently configured and enabled.</p>';
+  const choices = profiles.map(profile => '<option value="' + escape(identityId(profile)) + '">' + escape(profile.BRIDGE_PROFILE_NAME) +
+    ' — ' + (profile.CAPY_PROJECT_IDS === '*' ? 'all projects available to this account' : profile.CAPY_PROJECT_IDS.length + ' approved projects') + '</option>').join('');
+  return '<form method="post" action="/approve"><label>Pairing code <input name="code" autocomplete="off" autofocus required></label> ' +
+    '<label>Connection profile <select name="identity_id" required><option value="" selected disabled>Choose a profile</option>' + choices + '</select></label> <button>Approve</button></form>';
+}
+// A page with the form on it. Under the no-referrer policy the other pages carry, a browser posts a form with
+// the word null as its Origin, and the check below would refuse the page's own form. same-origin makes the
+// browser name this site when the form goes back to it, and still tells no other site anything.
+function form(env, title, lines, status = 200) {
+  const response = page(title, [...lines, privacyNotice(env), approvalForm(env)], null, status);
+  response.headers.set('Referrer-Policy', 'same-origin');
+  return response;
+}
+const refused = () => page('Not available', ['This page is only for the owner of this bridge, signed in through Cloudflare Access.'], null, 403);
+
+export async function approve(request, env, now = Date.now()) {
+  if (!await isOwner(request, env, now)) return refused();
+  if (request.method === 'GET') return form(env, 'Approve a connection', ['Enter the pairing code shown in the app you are connecting from, then choose the Capy account this connection may use. Approve only a connection you started yourself.']);
+  // A form posted from another site would carry the owner's login with it, so only this page's own form counts.
+  if (request.headers.get('Origin') !== new URL(request.url).origin) { console.log(JSON.stringify({ event: 'approval', refused: 'origin' })); return refused(); }
+  const body = await boundedText(request, 2048);
+  if (body === null) return form(env, 'Approval request too large', ['Enter the pairing code and choose a connection profile.'], 413);
+  const fields = new URLSearchParams(body);
+  const code = (fields.get('code') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Only the protected owner form selects a profile. Existing single-profile operator workflows
+  // can omit it; configured multi-profile deployments always require an explicit owner selection.
+  const id = fields.get('identity_id') ?? (env.BRIDGE_IDENTITIES_JSON === undefined ? 'legacy' : '');
+  const profile = fields.getAll('identity_id').length <= 1 && resolveProfile(env, id);
+  if (!profile) return form(env, 'Connection profile unavailable', ['Choose a configured, enabled connection profile.'], 400);
+  const approved = await approveIdentity(env, code, id, now);
+  console.log(JSON.stringify({ event: 'approval', approved }));
+  return approved ? page('Approved', ['This connection uses ' + escape(profile.name) + '. The app window continues by itself within a few seconds.'])
+    : form(env, 'No connection is waiting with that code', ['Check the code in the app window. A code stops working after ten minutes.']);
+}

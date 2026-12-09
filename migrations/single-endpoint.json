@@ -1,0 +1,18 @@
+{
+  "from": "dot2-with-crew-chat-routes-and-deliveries-claim",
+  "apply_once_in_order": [
+    "identities-schema.sql",
+    "migrations/0002-legacy-identities.sql",
+    "ownership-schema.sql",
+    "owned-creation-schema.sql",
+    "work-feedback-schema.sql"
+  ],
+  "paths_relative_to": ".",
+  "requires": [
+    "Inspect the actual schema and capture a recovery bookmark first.",
+    "Use the matching identity-aware runtime for the schema cutover.",
+    "Do not also apply the ownership or creation fragment copies from migrations/.",
+    "Do not reapply 0001-dot2.sql or rerun the legacy grant backfill after multiple profiles are in use.",
+    "The old runtime is incompatible with the new composite keys. After enrollment, preserve ownership enforcement even when suspending writes."
+  ]
+}

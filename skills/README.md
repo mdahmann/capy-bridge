@@ -1,0 +1,34 @@
+# Optional skills
+
+Four short instruction files for common ways of using this connector. They are plain text: no scripts, no settings, nothing installed by the Worker. They give an assistant a procedure to follow with the tools the connector already offers. They grant no access and change nothing about what the connector can do.
+
+| Skill | Use it to |
+|---|---|
+| [capy-captain-review](capy-captain-review/SKILL.md) | review a captain's recent work and get one to three small workflow improvements |
+| [capy-work-handoff](capy-work-handoff/SKILL.md) | turn a plan into one clear brief, send it once, and get a receipt |
+| [capy-progress-review](capy-progress-review/SKILL.md) | see where handed-off work stands and what is waiting on you |
+| [capy-release-review](capy-release-review/SKILL.md) | check the evidence for a release candidate before you decide |
+
+## Using one
+
+Each folder holds a `SKILL.md` with a name, a description and instructions, in the common Agent Skills layout.
+
+- **If your client supports skills**, add the folder the way that client documents. This project has not tested any client's skill loading and does not install skills for you.
+- **Otherwise, paste it.** Open the `SKILL.md`, copy everything below the second `---` line, and paste it into the conversation (or your client's custom instructions) before your request. That works wherever the connector works.
+
+Then ask in your own words, for example:
+
+> Review my captain's recent work and tell me how to improve its workflow.
+
+> Send this plan to my captain as a brief. Show me the draft first.
+
+> Has the work I handed off this morning been picked up, and is anything waiting on me?
+
+> Is this release candidate ready? Show me the evidence for each gate.
+
+## What to expect
+
+- The skills read by default. Anything that writes (a message, an issue change) is drafted and shown first, and sent only after you approve it.
+- They run when you ask. Nothing here wakes a conversation or checks in the background.
+- An assistant follows instructions imperfectly. Read drafts before approving them, and treat a review as a sample of the record, not a full audit.
+- The connector's permissions are unchanged: see [Permissions](../README.md#permissions).

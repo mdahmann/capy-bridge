@@ -1,0 +1,190 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { environment } from './d1.mjs';
+import { call, CALLBACK, fakeCapy, rpc, SECRET, tokens } from './helpers.mjs';
+import { tick } from '../src/events.mjs';
+import { queue } from '../src/deliveries.mjs';
+
+const MINUTE = 60_000, ISSUES = 'capy.issue.activity', THREADS = 'capy.thread.mention';
+const SCOPE = { [ISSUES]: 'capy:accessible-projects', [THREADS]: 'capy:managed-threads' };
+
+// A bridge whose clock the test moves. Each run() is the scheduled run one minute later.
+async function bridge(t, respond) {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const lines = [];
+  t.mock.method(console, 'log', line => lines.push(JSON.parse(line)));
+  const env = environment(), { seen, capy } = fakeCapy(t, respond);
+  const w = { env, capy, seen,
+    signIn: async () => { w.access = (await tokens(env, crypto.randomUUID().repeat(2))).body.access_token; },
+    wait: minutes => { now += minutes * MINUTE; },
+    run: async (minutes = 1) => { for (let n = 0; n < minutes; n++) { now += MINUTE; await tick(env, now); } },
+    subscribe: (name = ISSUES) => rpc(env, w.access, 'events/subscribe', { name, arguments: { target: 'kiwi', scope: [SCOPE[name]] }, delivery: { mode: 'webhook', url: CALLBACK, secret: SECRET } }),
+    health: async () => { const response = await call(env, '/health'), body = await response.json(); return [response.status, body.status, body.problems]; },
+    signals: () => lines.filter(l => ['degraded', 'recovered'].includes(l.event)).map(l => [l.event, ...l.problems]),
+    tool: async (name, args = {}) => (await rpc(env, w.access, 'tools/call', { name, arguments: args })).body.result.structuredContent,
+    // Queues an event as a scan holding the lease would.
+    queued: (sub, id) => env.DB.batch([
+      env.DB.prepare("INSERT OR REPLACE INTO state (key, value) VALUES ('scan_lease', 'held-by-test')"),
+      ...queue(env, { eventId: id, name: ISSUES, timestamp: new Date(now).toISOString(), data: { projectId: 'project_fixture' }, cursor: null }, 'issue_' + id, [sub], now, 'held-by-test'),
+      env.DB.prepare("UPDATE state SET value = '0' WHERE key = 'scan_lease'")]),
+  };
+  await w.signIn();
+  return w;
+}
+const OK = [200, 'ok', []], degraded = (...problems) => [503, 'degraded', problems];
+
+test('health is ok before any task subscribes and while a subscribed bridge scans, and bridge_status shows the same', async t => {
+  const w = await bridge(t);
+  assert.deepEqual(await w.health(), OK);
+  await w.run();
+  assert.deepEqual(await w.health(), OK);
+  await w.subscribe();
+  await w.run(3);
+  assert.deepEqual(await w.health(), OK);
+  assert.deepEqual((await w.tool('bridge_status')).health, { status: 'ok', problems: [] });
+  assert.deepEqual(w.signals(), []);
+});
+
+test('a subscription that runs out unrenewed is reported once, until it is renewed; unsubscribing is not a lapse', async t => {
+  const w = await bridge(t);
+  await w.subscribe();
+  await w.subscribe(THREADS);
+  await w.run(30);
+  await w.subscribe(THREADS);
+  await w.run(31);
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'), 'one of the two events is no longer subscribed to');
+  await w.run(5);
+  await w.signIn();
+  await w.subscribe();
+  await w.run();
+  assert.deepEqual(await w.health(), OK);
+  assert.deepEqual(w.signals(), [['degraded', 'subscription_lapsed'], ['recovered']]);
+  const { id } = (await w.subscribe()).body.result;
+  await rpc(w.env, w.access, 'events/unsubscribe', { id });
+  await w.run(61);
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'), 'the other event, never unsubscribed, has now run out too');
+  await w.signIn();
+  const again = (await w.subscribe(THREADS)).body.result;
+  await rpc(w.env, w.access, 'events/unsubscribe', { id: again.id });
+  await w.run();
+  assert.deepEqual(await w.health(), OK, 'a task that unsubscribed from everything leaves nothing missing');
+});
+
+test('a schedule that has stopped is reported, and clears when it runs again', async t => {
+  const w = await bridge(t);
+  await w.subscribe();
+  await w.run();
+  w.wait(4);
+  assert.deepEqual(await w.health(), OK);
+  w.wait(2);
+  assert.deepEqual(await w.health(), degraded('schedule_stopped'));
+  await w.run();
+  assert.deepEqual(await w.health(), OK);
+});
+
+test('Capy refusing the key is reported by name after ten minutes, once, and clears when a scan succeeds', async t => {
+  const w = await bridge(t);
+  await w.subscribe();
+  await w.run(2);
+  w.capy.fail = () => new Response(null, { status: 401 });
+  await w.run(8);
+  assert.deepEqual(await w.health(), OK, 'a few failed minutes are not yet a problem');
+  await w.run(12);
+  assert.deepEqual(await w.health(), degraded('capy_unauthorized'));
+  w.capy.fail = null;
+  await w.run(12);
+  assert.deepEqual(await w.health(), OK);
+  assert.deepEqual(w.signals(), [['degraded', 'capy_unauthorized'], ['recovered']]);
+});
+
+test('scans that fail in a way nobody expected are reported after ten minutes, and clear with the next good scan', async t => {
+  const w = await bridge(t);
+  t.mock.method(console, 'error', () => {});
+  await w.subscribe();
+  await w.run(2);
+  // Capy answers, but not with anything a scan can read.
+  w.capy.fail = () => Response.json(null);
+  await w.run(8);
+  assert.deepEqual(await w.health(), OK, 'a few failed minutes are not yet a problem');
+  await w.run(4);
+  assert.deepEqual(await w.health(), degraded('scan_failed'));
+  assert.equal((await w.tool('bridge_status')).last_scan.result, 'scan_failed');
+  w.capy.fail = null;
+  await w.run();
+  assert.deepEqual(await w.health(), OK);
+  assert.deepEqual(w.signals(), [['degraded', 'scan_failed'], ['recovered']]);
+});
+
+test('a wake that keeps getting no answer is reported from its third attempt, and clears when it lands', async t => {
+  let answer = 500;
+  const w = await bridge(t, record => record.json.type === 'verification' ? Response.json({ challenge: record.json.challenge }) : new Response(null, { status: answer }));
+  const { id } = (await w.subscribe()).body.result;
+  await w.queued(id, 'evt_1');
+  await w.run(2);
+  assert.deepEqual(await w.health(), OK, 'two attempts are ordinary retrying');
+  await w.run(2);
+  assert.deepEqual(await w.health(), degraded('deliveries_failing'));
+  answer = 202;
+  await w.run(6);
+  assert.deepEqual(await w.health(), OK);
+  assert.deepEqual(w.signals(), [['degraded', 'deliveries_failing'], ['recovered']]);
+});
+
+test('a wake the callback refuses outright is reported until a later wake is accepted', async t => {
+  let answer = 410;
+  const w = await bridge(t, record => record.json.type === 'verification' ? Response.json({ challenge: record.json.challenge }) : new Response(null, { status: answer }));
+  const { id } = (await w.subscribe()).body.result;
+  await w.queued(id, 'evt_1');
+  await w.run();
+  assert.deepEqual(await w.health(), degraded('deliveries_failing'));
+  answer = 202;
+  await w.queued(id, 'evt_2');
+  await w.run(2);
+  assert.deepEqual(await w.health(), OK);
+});
+
+test('a new sign-in cannot release old pending wakes; expired connection receipts are eventually dropped', async t => {
+  let answer = 500;
+  const w = await bridge(t, record => record.json.type === 'verification' ? Response.json({ challenge: record.json.challenge }) : new Response(null, { status: answer }));
+  const state = id => ({ ...w.env.DB.raw.prepare('SELECT state, attempts FROM deliveries WHERE event_id = ?').get(id) });
+  const posts = () => w.seen.filter(s => s.json.type !== 'verification').length;
+  const { id } = (await w.subscribe()).body.result;
+  await w.run(58);
+  await w.queued(id, 'evt_kept');
+  await w.run();
+  assert.deepEqual([state('evt_kept'), posts()], [{ state: 'pending', attempts: 1 }, 1]);
+  await w.run(10);
+  assert.deepEqual([state('evt_kept'), posts()], [{ state: 'pending', attempts: 1 }, 1], 'held without calling out or using attempts while nobody is subscribed');
+  answer = 202;
+  await w.signIn();
+  const replacement = (await w.subscribe()).body.result.id;
+  assert.notEqual(replacement, id);
+  await w.run();
+  assert.deepEqual([state('evt_kept'), posts()], [{ state: 'pending', attempts: 1 }, 1], 'a new OAuth grant cannot inherit the old wake');
+  await w.queued(replacement, 'evt_new');
+  await w.run();
+  assert.deepEqual([state('evt_new'), posts()], [{ state: 'delivered', attempts: 1 }, 2]);
+  assert.equal(state('evt_kept').state, 'pending');
+  await w.queued(replacement, 'evt_dropped');
+  w.env.DB.raw.prepare("UPDATE deliveries SET next_at = next_at + 3600000 WHERE event_id = 'evt_dropped'").run();
+  await w.run(61);
+  w.wait(22 * 60);
+  await w.run();
+  assert.equal(state('evt_dropped').state, 'pending', 'not yet a day');
+  await w.run(60);
+  assert.deepEqual([state('evt_dropped'), posts()], [{ state: 'cancelled', attempts: 0 }, 2]);
+});
+
+test('a watched thread that has gone is reported until the watch is removed', async t => {
+  const w = await bridge(t);
+  w.capy.threads.jam_gone = { projectId: 'project_1', messages: [] };
+  await w.subscribe(THREADS);
+  await w.tool('bridge_thread_watch_add', { thread_id: 'jam_gone' });
+  await w.run();
+  delete w.capy.threads.jam_gone;
+  await w.run();
+  assert.deepEqual(await w.health(), degraded('watch_unreadable'));
+  await w.tool('bridge_thread_watch_remove', { thread_id: 'jam_gone' });
+  assert.deepEqual(await w.health(), OK);
+});
