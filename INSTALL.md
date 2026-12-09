@@ -2,7 +2,7 @@
 
 Nothing here creates or changes anything by itself. Every step is one you take on purpose.
 
-**What is verified.** Steps 1 to 3 run on your own machine and are verified for this release, including the optional Wrangler dry run and local D1 database. Steps 4 to 8 touch a real Cloudflare account and are **not yet verified**: they are written from Cloudflare's documentation, and the deployments this code came from uploaded the built Worker through Cloudflare's API instead. Check each against what you see.
+**What is verified.** Steps 1 to 3 run on your own machine and are verified for this release, including the optional Wrangler dry run and local D1 database. Steps 5, 7 and 8 were run once on a live Cloudflare account with Wrangler 4.172.1, on a `workers.dev` address with placeholder secrets and placeholder Access settings: the database, schema, secrets and deploy worked as written, `/health` answered ok, the sign-in page showed its notice, and `/approve` refused a request with no Access token. Step 4, step 6 and everything under Connecting ChatGPT are **not yet verified on a live account**: no Access application was created, no owner signed in, no connection was approved and no tool call reached Capy. Those parts are written from Cloudflare's and Capy's documentation. Check each against what you see.
 
 ## 1. Get the tools
 
@@ -50,7 +50,7 @@ npx wrangler@4.172.1 d1 execute capy-bridge-example --local --file=schema.sql
 
 The first command bundles the Worker without contacting Cloudflare. The second creates the whole schema in a local database under `.wrangler/`, using the example database name still in your `wrangler.jsonc`. Both outputs are ignored by git.
 
-## 4. Find the agent's Capy user id (not yet verified)
+## 4. Find the agent's Capy user id (not yet verified on a live account)
 
 `ACTOR_ID` is the Capy user id of the account the API key belongs to. List the users the key can see and pick that account's `id`:
 
@@ -60,14 +60,16 @@ curl -sS -H "Authorization: Bearer $CAPY_API_KEY" https://api.capy.ai/api/v1/use
 
 Keep the key in an environment variable for this one command; do not paste it into a file.
 
-## 5. Create the database (not yet verified)
+## 5. Create the database
 
 ```sh
 npx wrangler@4.172.1 login
 npx wrangler@4.172.1 d1 create capy-bridge
 ```
 
-Copy the `database_id` it prints into `wrangler.jsonc`, with your own names for the Worker and database. Then create the schema:
+If you have more than one Cloudflare account, Wrangler asks which to use; pick the same one every time. After creating the database, Wrangler offers to add it to your configuration file. **Answer no.** The snippet it prints uses a binding name made from the database name, and this Worker needs the binding to stay `DB`, as it is in the example.
+
+Copy only the `database_id` it prints into `wrangler.jsonc`, with your own names for the Worker and database. Then create the schema:
 
 ```sh
 npx wrangler@4.172.1 d1 execute capy-bridge --remote --file=schema.sql
@@ -75,13 +77,13 @@ npx wrangler@4.172.1 d1 execute capy-bridge --remote --file=schema.sql
 
 `schema.sql` is the whole schema for a new install. The other `.sql` files and `migrations/` are for databases made by earlier builds and for features that are off; do not apply them.
 
-## 6. Protect the approval page (not yet verified)
+## 6. Protect the approval page (not yet verified on a live account)
 
 In the Cloudflare dashboard, under Zero Trust, Access, Applications, add a self-hosted application for `https://<your worker address>/approve` with a policy that admits only your own email. Copy its Application Audience (AUD) tag into `ACCESS_AUD`, your team address `https://<team>.cloudflareaccess.com` into `ACCESS_TEAM_DOMAIN`, and your email into `OWNER_EMAIL`. Without these the Worker refuses every approval.
 
-## 7. Fill in the settings and secrets (not yet verified)
+## 7. Fill in the settings and secrets
 
-Replace every example value in `wrangler.jsonc` (see Settings below). Leave `CALLBACK_HOSTS` empty. Then set the two secrets; each command prompts for the value:
+Replace every example value in `wrangler.jsonc` (see Settings below). Leave `CALLBACK_HOSTS` empty. Then set the two secrets; each command prompts for the value. The Worker does not exist yet, so the first command asks whether to create one with that name and add the secret to it. Answer yes; step 8 then deploys the code to it.
 
 ```sh
 npx wrangler@4.172.1 secret put CAPY_API_KEY
@@ -89,12 +91,14 @@ openssl rand -base64 32      # copy the output
 npx wrangler@4.172.1 secret put SUBSCRIPTION_ENCRYPTION_KEY
 ```
 
-## 8. Deploy and check (not yet verified)
+## 8. Deploy and check
 
 ```sh
 npx wrangler@4.172.1 deploy
 curl -sS https://<your worker address>/health
 ```
+
+`deploy` prints your Worker's address. The example configuration does not set `workers_dev` or `preview_urls`, so Wrangler warns that both are enabled by default: the Worker is served on its `workers.dev` address, and Cloudflare's preview addresses for its versions are on. To switch preview addresses off, add `"preview_urls": false` to `wrangler.jsonc` and deploy again.
 
 `/health` answers `{"service":"capy-wake-bridge","status":"ok","problems":[]}`. The service name is an internal identifier and is the same for every install. With no cron trigger, nothing is scanned and nothing is sent; a tool call from an approved connection still calls Capy with the agent's key.
 
@@ -126,7 +130,7 @@ Publish a privacy notice **first**, and set `PRIVACY_NOTICE_URL` and `OPERATOR_C
 
 Keep the defaults: the D1 database private, secrets only as Worker secrets, `/approve` behind Access, no schedule and no callback host. The Worker has no debug or log endpoint; do not add a public one.
 
-## Connecting ChatGPT
+## Connecting ChatGPT (not yet verified on a live account)
 
 1. In ChatGPT, add a connector with the address `https://<your worker>/mcp`.
 2. ChatGPT opens the Worker's sign-in page, which shows a pairing code.

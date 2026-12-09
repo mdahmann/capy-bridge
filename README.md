@@ -32,7 +32,7 @@ You run it yourself: a Cloudflare Worker with a D1 database, your own Capy API k
 
 Follow [INSTALL.md](INSTALL.md) from top to bottom.
 
-**Pre-release.** The build and tests are verified locally. Installing on a real Cloudflare account has not been verified yet, and those steps are marked as such. Other MCP clients are untested.
+**Pre-release.** The build and tests are verified locally. The database, secrets and deploy steps were run once on a real Cloudflare account. Protecting the approval page with Cloudflare Access, approving a connection and the first tool call have not been verified on a live account yet, and those steps are marked as such. Other MCP clients are untested.
 
 ## Permissions
 
