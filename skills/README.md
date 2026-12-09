@@ -1,6 +1,6 @@
 # Optional skills
 
-Four short instruction files for common ways of using this connector. They are plain text: no scripts, no settings, nothing installed by the Worker. They give an assistant a procedure to follow with the tools the connector already offers. They grant no access and change nothing about what the connector can do.
+Four short instruction files for common ways of using this connector with Capy captains from ChatGPT (see also [docs/guide-run-captains-from-chatgpt.md](../docs/guide-run-captains-from-chatgpt.md)). They are plain text: no scripts, no settings, nothing installed by the Worker. They give an assistant a procedure to follow with the tools the connector already offers. They grant no access and change nothing about what the connector can do.
 
 | Skill | Use it to |
 |---|---|

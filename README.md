@@ -1,38 +1,50 @@
 # Capy Bridge
 
-A self-hosted MCP connector for Capy.
+Work with your Capy captains from ChatGPT, without the tab switching.
 
 **Independent community project, not affiliated with or endorsed by Capy.**
 
 I built this because I was planning work in ChatGPT and constantly switching over to Capy to send briefs, check on my agents, and find out what had shipped. I wanted to do that from the same conversation.
 
-## What it does
+If you already run Capy captains and do your planning in ChatGPT, this self-hosted MCP connector brings them into that conversation. You can review how a captain has been running, send a brief, and check what shipped.
 
-- Reads your projects, issues, threads and captain updates.
-- Sends a brief to a captain, and creates or updates issues.
-- Reads replies and checks on progress when you ask.
+## Start here
 
 Try asking:
 
-> What needs my attention across my Capy projects?
+> Review my captain's recent work and tell me how to improve its workflow.
 
-> Send this plan to my captain.
+Other everyday asks:
+
+> Send this plan to my captain. Show me the draft first.
 
 > Has the work I handed off this morning been picked up, and is anything waiting on me?
 
-> Review my captain's recent work and tell me how to improve its workflow.
+> What needs my attention across my Capy projects?
+
+For a short walkthrough of a session and the shape of the output to expect, see [docs/guide-run-captains-from-chatgpt.md](docs/guide-run-captains-from-chatgpt.md).
+
+## What it does
+
+- Reads your projects, issues, threads and captain updates when you ask.
+- Sends a brief to a captain, and creates or updates issues.
+- Checks replies and progress when you ask.
 
 ## Optional skills
 
-[skills/](skills/README.md) holds four short instruction files an assistant can follow with this connector: reviewing a captain's workflow, handing off work, checking progress, and reviewing release evidence. They are text only and add no access. Load them if your client supports skills, or paste one into the conversation; nothing is installed for you, and no client's skill loading has been tested.
+[skills/](skills/README.md) holds four short instruction files an assistant can follow with this connector: reviewing a captain's workflow, handing off work, checking progress, and reviewing release evidence. They are plain text and add no access. Load them if your client supports skills, or paste one into the conversation; nothing is installed for you, and no client's skill loading has been tested.
 
-## Setup
+## Setup and current status
 
 You run it yourself: a Cloudflare Worker with a D1 database, your own Capy API key, and ChatGPT with custom MCP connectors. You need Node.js 22.13 or newer.
 
 Follow [INSTALL.md](INSTALL.md) from top to bottom.
 
-**Pre-release.** The build and tests are verified locally. The database, secrets and deploy steps were run once on a real Cloudflare account. Protecting the approval page with Cloudflare Access, approving a connection and the first tool call have not been verified on a live account yet, and those steps are marked as such. Other MCP clients are untested.
+**Pre-release.** What has been checked for this packaged release:
+
+- The build and the test suite pass locally from a clean copy.
+- On a live Cloudflare account: database, secrets and deploy ran as written. Access application created and redirect observed; owner sign-in, pairing/token exchange and first authenticated call not verified.
+- This package has not been connected to ChatGPT or any other client. Earlier private builds of this code were used with ChatGPT's custom MCP connectors; that history is not a test of this package. Other MCP clients are untested.
 
 ## Permissions
 
@@ -49,3 +61,5 @@ More: [SECURITY.md](SECURITY.md) · [ACCEPTABLE-USE.md](ACCEPTABLE-USE.md) · [C
 MIT for this project's original code: [LICENSE](LICENSE). Bundled packages keep their own licences: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Capy's API description is not in this repository and is not covered by the MIT licence: [contracts/PROVENANCE.md](contracts/PROVENANCE.md).
 
 Independent community project. Not affiliated with, endorsed by, or supported by Capy, OpenAI, or Cloudflare. Product names are used only to say what this works with.
+
+Made by Miles Dahmann · Coyote Labs
