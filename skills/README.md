@@ -28,7 +28,8 @@ Then ask in your own words, for example:
 
 ## What to expect
 
-- The skills read by default. Anything that writes (a message, an issue change) is drafted and shown first, and sent only after you approve it.
-- They run when you ask. Nothing here wakes a conversation or checks in the background.
+- The skills read by default, so you can ask for research or a second opinion first. Any write or new Capy work is optional, drafted and shown first, and sent only after you confirm the exact text.
+- The reasoning in this workflow runs on your ChatGPT plan; starting Capy work costs whatever that work costs.
+- They run when you ask in a regular thread. Nothing here wakes a conversation, checks in the background, or sets up Dot wake-ups.
 - An assistant follows instructions imperfectly. Read drafts before approving them, and treat a review as a sample of the record, not a full audit.
 - The connector's permissions are unchanged: see [Permissions](../README.md#permissions).

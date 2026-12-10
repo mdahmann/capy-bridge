@@ -47,15 +47,23 @@ Drafts awaiting your approval:
 
 Treat a review as a sample of recent records, not a full audit. If the assistant drafts a message to your captain or an issue edit, read the exact text before approving it.
 
-## 2. Hand off a plan without switching tabs
+## 2. Ask for research or a second opinion first
 
-Once you have shaped a plan in ChatGPT:
+Sometimes I want ChatGPT to read a captain's recent thread or issue and give me a second set of eyes before I decide whether to start a Capy run:
 
-> Send this plan to my captain as a brief. Show me the draft first.
+> Read the recent messages on this issue, check whether anything is missing, and give me a second opinion. Do not post or change anything in Capy yet.
+
+That thinking happens in ChatGPT on your ChatGPT plan. Writing back to Capy or starting new Capy work is optional, and costs whatever that Capy work costs.
+
+## 3. Hand off a plan without switching tabs (optional write)
+
+If you decide to hand a plan over after shaping it in ChatGPT, ask for the draft first:
+
+> Send this plan to my captain as a brief. Show me the draft first and wait for my okay before sending.
 
 For a repeatable handoff (one brief, sent once, with a receipt), use [skills/capy-work-handoff/SKILL.md](../skills/capy-work-handoff/SKILL.md).
 
-## 3. Check what is waiting on you
+## 4. Check what is waiting on you
 
 When you come back later in the same conversation:
 
@@ -65,7 +73,7 @@ For a compact status check across handed-off items, use [skills/capy-progress-re
 
 ## Limits
 
-- **Only when you ask.** The connector reads when you ask. Automatic wake-ups of ordinary chats are not verified, and notifications are off by default.
+- **Only when you ask.** This guide covers a regular ChatGPT thread with the connector, which reads or writes only when you ask; do not expect it to wake on its own. A personal Dot with its own Capy account and event subscriptions is a separate setup. Its notification and wake features ship off by default and have not been run on a fresh install of this package.
 - **Verification status.** The build and tests pass locally. On a live Cloudflare account, database, secrets and deploy ran as written. Access application created and redirect observed; owner sign-in, pairing/token exchange and first authenticated call not verified. The flows in this guide have not been run end to end with this package.
-- **Write scope.** Approving a connection grants ordinary Capy writes as well as reads, across every project your installed API key can reach. See [Permissions](../README.md#permissions).
-- **Clients.** This package has not been connected to ChatGPT or any other client. Earlier private builds of this code were used with ChatGPT's custom MCP connectors. Other MCP clients and client skill loaders are untested.
+- **Write scope.** Approving a connection grants ordinary Capy writes as well as reads, across every project your installed API key can reach. Ask to see the draft before any write. See [Permissions](../README.md#permissions).
+- **Clients.** This package has not been connected to ChatGPT or any other client. Earlier private builds of this code were used with ChatGPT's custom MCP connectors. Claude can be switched on in the configuration as a tools-only client; Claude sign-in is not yet verified. Other MCP clients and client skill loaders are untested.

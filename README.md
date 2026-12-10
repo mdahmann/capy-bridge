@@ -6,7 +6,21 @@ Work with your Capy captains from ChatGPT, without the tab switching.
 
 I built this because I was planning work in ChatGPT and constantly switching over to Capy to send briefs, check on my agents, and find out what had shipped. I wanted to do that from the same conversation.
 
-If you already run Capy captains and do your planning in ChatGPT, this self-hosted MCP connector brings them into that conversation. You can review how a captain has been running, send a brief, and check what shipped.
+If you already run Capy captains and do your planning in ChatGPT, this self-hosted MCP connector brings them into that conversation. Sometimes I ask ChatGPT to research a question or give a second opinion on a thread before deciding whether to start a Capy run; that reasoning runs on my ChatGPT plan, and starting Capy work is optional and costs whatever that work costs.
+
+## Regular threads and Dots
+
+I work with Capy from ChatGPT in two ways.
+
+**A regular thread** is for work I ask for in the moment: read a captain's thread, give me a second opinion, send a brief, tell me what shipped.
+
+**A Dot** is a ChatGPT conversation with its own Capy account. In my setup:
+
+- I assign it a Capy issue or tag it, and it wakes up, re-reads the issue and answers there.
+- It hands work to my captains and checks back in on it.
+- It is a second set of eyes on my projects and on how my captains are working.
+
+That is how I run my own setup, on earlier private builds of this code. In this package the wake-up half ships switched off: see [Setup and current status](#setup-and-current-status) for what has and has not been checked.
 
 ## Start here
 
@@ -15,6 +29,8 @@ Try asking:
 > Review my captain's recent work and tell me how to improve its workflow.
 
 Other everyday asks:
+
+> Read this captain thread and give me a second opinion before I start any new Capy work.
 
 > Send this plan to my captain. Show me the draft first.
 
@@ -27,7 +43,8 @@ For a short walkthrough of a session and the shape of the output to expect, see 
 ## What it does
 
 - Reads your projects, issues, threads and captain updates when you ask.
-- Sends a brief to a captain, and creates or updates issues.
+- Lets you think through a thread or plan in ChatGPT first, with any write or new Capy work left optional.
+- Sends a brief to a captain, and creates or updates issues. Ask to see the draft first.
 - Checks replies and progress when you ask.
 
 ## Optional skills
@@ -44,15 +61,15 @@ Follow [INSTALL.md](INSTALL.md) from top to bottom.
 
 - The build and the test suite pass locally from a clean copy.
 - On a live Cloudflare account: database, secrets and deploy ran as written. Access application created and redirect observed; owner sign-in, pairing/token exchange and first authenticated call not verified.
-- This package has not been connected to ChatGPT or any other client. Earlier private builds of this code were used with ChatGPT's custom MCP connectors; that history is not a test of this package. Other MCP clients are untested.
+- This package has not been connected to ChatGPT or any other client. Earlier private builds of this code were used with ChatGPT's custom MCP connectors; that history is not a test of this package.
+- Dots and wake-ups: the notification and wake features ship off by default and have not been run on a fresh install of this package. They run on my own deployments of earlier private builds, with ChatGPT only, and that is not evidence that a new install works end to end. A regular thread reads or writes only when you ask and never wakes on its own. Setting up a Dot needs its own Capy account and event subscriptions: see Notifications in [INSTALL.md](INSTALL.md).
+- Clients: ChatGPT is admitted as shipped. Claude (`claude.ai`) can be switched on with one line in the configuration; Claude sign-in is not yet verified, and Claude gets the tools only, with no wake-ups. Any other MCP client has to be listed by you and is untested: see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Permissions
 
 Approving a connection lets the assistant **read and change** your Capy data with the API key you installed, in **every project that key can reach**. It can send messages, create and edit issues, and start or interrupt work. It is not read-only, whatever the sign-in screen calls it, and by default it is not limited to one project. Use a key whose reach you are comfortable handing over.
 
 Only you can approve a connection, signed in through Cloudflare Access. The sign-in page includes a short notice, with a link to your own privacy notice once you set one; [PRIVACY-NOTICE-TEMPLATE.md](PRIVACY-NOTICE-TEMPLATE.md) lists what is stored and logged.
-
-The assistant checks progress when you ask. Automatic wake-ups of ordinary chats are not verified, and notifications are off by default.
 
 More: [SECURITY.md](SECURITY.md) · [ACCEPTABLE-USE.md](ACCEPTABLE-USE.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [docs/RECOVERY.md](docs/RECOVERY.md) · [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)
 
