@@ -33,7 +33,8 @@ const GATED = {
 // Work content the agent may read, the everyday writes, preparing a file upload, and what keeps work in order:
 // thread housekeeping, folders and pins, labels, undoing a relation or a link, and stopping or releasing a
 // message. Not here on purpose: environment variables, standing automation control, usage and billing, review configuration,
-// board states and the issue prefix, taking a thread over, creating a captain and starting a review. The three
+// board states and the issue prefix, taking a thread over and creating a captain. Starting a review is not in this
+// list either: it is one of the current operations below, off unless the Worker names it. The three
 // progress streams are long-lived responses and are not built.
 export const OPERATIONS = new Set([
   'attachments.download', 'attachments.list', 'captains.crew', 'captains.digest', 'captains.get', 'captains.list', 'folders.list', 'folders.threads',
@@ -51,6 +52,10 @@ const pathId = name => ({ name, in: 'path', required: true, schema: ID_INPUT });
 const AUTOMATION = pathId('automationId'), CAPTAIN = pathId('captainId');
 const REPO = { type: 'string', maxLength: 140, pattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' };
 const PR_NUMBER = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
+// A review is tied to one full commit id, so a pull request that moved since the user looked is not reviewed by
+// surprise. The highest tier is not offered.
+const HEAD_SHA = { type: 'string', pattern: '^[0-9a-f]{40}$' }, REVIEW_TIERS = ['low', 'medium'];
+const LIVE_ROUNDS = ['pending', 'running', 'completed'], REFUSAL_REASON = /^[a-z][a-z0-9_]{0,63}$/;
 // Explicit updates to two existing reads, reviewed against Capy's 2026-12-06 public schema.
 // These retain the pinned operation IDs, paths, and permissions. Omitting limit keeps the
 // existing no-query request and Capy's default page size; an explicit limit is bounded to 50.
@@ -124,10 +129,16 @@ const CURRENT_OPERATIONS = [
     body: { required: ['repo', 'prNumber', 'updates'], properties: { repo: REPO, prNumber: PR_NUMBER,
       updates: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', additionalProperties: false, required: ['findingId', 'status'],
         properties: { findingId: ID_INPUT, status: { type: 'string', enum: ['open', 'resolved', 'irrelevant'] }, reason: { type: 'string', maxLength: 2000 } } } } } } },
+  { operation_id: 'reviews.start', name: 'capy_review_start', method: 'POST', path: '/api/v1/reviews', category: 'write',
+    description: 'Start one Capy code review of a GitHub pull request at the head commit you name, or return the round that already exists for that commit. ' +
+      'A review can use the Capy plan\'s review allowance or credits, so call it only when the user asked for this review. Never refreshes a finished round',
+    parameters: [], run: startReview,
+    body: { required: ['repo', 'prNumber', 'headSha', 'idempotencyKey'], properties: { repo: REPO, prNumber: PR_NUMBER, headSha: HEAD_SHA,
+      idempotencyKey: { type: 'string', minLength: 1, maxLength: 191 }, tier: { type: 'string', enum: REVIEW_TIERS } } } },
 ];
 
-// The five newer writes are switched on per Worker: only those named in CAPY_OPTIONAL_WRITES are listed or
-// callable there, and a Worker without the setting has none. A name that is not one of the five switches all of
+// The newer writes are switched on per Worker: only those named in CAPY_OPTIONAL_WRITES are listed or
+// callable there, and a Worker without the setting has none. A name that is not one of them switches all of
 // them off, so a mistyped setting cannot enable anything.
 export const OPTIONAL_WRITES = CURRENT_OPERATIONS.filter(op => op.category === 'write').map(op => op.name);
 export function offered(env, name) {
@@ -186,6 +197,8 @@ async function refusal(response, write) {
     if (response.status === 409 && tag === 'capy/CrewRefused' && CREW_REASONS.has(body.reason)) {
       crew = { reason: body.reason, ...(typeof body.confirmable === 'boolean' ? { confirmable: body.confirmable } : {}) };
     }
+    // A review refusal's reason is passed on only when it is a short code, never a sentence.
+    if (tag === 'capy/ReviewRefused' && typeof body.reason === 'string' && REFUSAL_REASON.test(body.reason)) crew = { reason: body.reason };
     if (Number.isInteger(body.retryAfterSeconds)) retry = Math.max(retry || 0, body.retryAfterSeconds);
   } catch { /* an unreadable error body leaves only the status */ }
   const uncertain = write && (response.status >= 500 || (response.status >= 300 && response.status < 400));
@@ -252,6 +265,34 @@ async function call(env, op, schema, input) {
   return selected === null ? failure('unverifiable_answer', op.method === 'GET' ? {} : { writeMayHaveSucceeded: true }) : result(selected);
 }
 
+// Starts one review, or answers with the round Capy already has for that commit. It first reads the pull
+// request's review state, so a repeat of the same request finds the round and starts nothing. Capy decides whether
+// the pull request can be reviewed (open, not a draft, this head, this key's access) and its refusal is passed on.
+// Capy's own options to refresh a finished round, pick a model or record a source thread are never sent.
+async function startReview(env, schema, input) {
+  if (!offered(env, 'capy_review_start')) return failure('tool_not_enabled');
+  if (!env.CAPY_API_KEY) return failure('bridge_has_no_capy_key');
+  if (Object.keys(input).some(key => !Object.hasOwn(schema.properties, key))) return failure('field_not_permitted');
+  const { repo, prNumber, headSha, idempotencyKey, tier } = input;
+  if (typeof repo !== 'string' || repo.length > REPO.maxLength || !new RegExp(REPO.pattern).test(repo) || !Number.isSafeInteger(prNumber) || prNumber < 1
+    || typeof headSha !== 'string' || !new RegExp(HEAD_SHA.pattern).test(headSha) || typeof idempotencyKey !== 'string' || !idempotencyKey || idempotencyKey.length > 191
+    || (tier !== undefined && !REVIEW_TIERS.includes(tier))) return failure('invalid_arguments');
+  const known = await send(env, 'GET', '/api/v1/reviews/pulls?' + new URLSearchParams({ repo, prNumber: String(prNumber) }));
+  if (known.failed) return known.failed;
+  if (known.data !== null) {
+    if (!Array.isArray(known.data?.rounds)) return failure('unverifiable_answer');
+    const round = known.data.rounds.find(r => r?.headSha === headSha && LIVE_ROUNDS.includes(r.status) && typeof r.requestId === 'string' && RESOURCE_ID.test(r.requestId));
+    if (round) return result({ status: 'reused', started: false, requestId: round.requestId, headSha, roundStatus: round.status,
+      ...(typeof known.data.threadId === 'string' && RESOURCE_ID.test(known.data.threadId) ? { threadId: known.data.threadId } : {}) });
+  }
+  const answer = await send(env, 'POST', '/api/v1/reviews', { repo, prNumber, headSha, idempotencyKey, ...(tier ? { tier } : {}) });
+  if (answer.failed) return answer.failed;
+  const { reviewId, requestId, threadId, adopted } = answer.data ?? {};
+  if (![reviewId, requestId, threadId].every(id => typeof id === 'string' && RESOURCE_ID.test(id)) || answer.data.headSha !== headSha || typeof adopted !== 'boolean')
+    return failure('unverifiable_answer', { writeMayHaveSucceeded: true });
+  return result({ status: adopted ? 'reused' : 'started', started: !adopted, reviewId, requestId, threadId, headSha });
+}
+
 // Uploads one file whose content came in the tool call: asks Capy where it goes, puts the bytes there, and
 // answers with the file id only once storage has accepted them.
 async function upload(env, args) {
@@ -290,7 +331,7 @@ export const capyTools = [...EXPOSED_OPERATIONS.map(op => [op, inputSchema(op)])
   inputSchema: schema,
   annotations: { readOnlyHint: op.category === 'read', destructiveHint: op.category !== 'read', openWorldHint: true,
     idempotentHint: op.method === 'GET' || ['threads.create', 'messages.send'].includes(op.operation_id) },
-  run: (env, args) => call(env, op, schema, args),
+  run: (env, args) => op.run ? op.run(env, schema, args) : call(env, op, schema, args),
 })), {
   name: 'capy_file_upload',
   description: 'Upload one file given as UTF-8 text or standard base64, at most ' + MAX_UPLOAD + ' bytes decoded. Answers with a fileId only after storage has accepted the bytes; pass it in files on a message, an issue or an issue comment. Never reads local paths or fetches URLs. Permission: write. No automatic retries.',

@@ -160,12 +160,25 @@ Approving grants that connection ordinary Capy writes as well as reads, with the
 | `PRIVACY_NOTICE_URL` | the https address of your privacy notice, linked from the sign-in page and the approval form. Unset, those pages say no notice was published. See [PRIVACY-NOTICE-TEMPLATE.md](PRIVACY-NOTICE-TEMPLATE.md) |
 | `OPERATOR_CONTACT` | a name or address shown on those pages as the operator, at most 200 characters |
 | `BRIDGE_PROFILE_NAME` | the name the agent's messages are labelled with; default is `TARGET` with a capital letter |
-| `CAPY_OPTIONAL_WRITES` | names of newer Capy write tools to list; default none |
+| `CAPY_OPTIONAL_WRITES` | names of newer Capy write tools to list; default none. `capy_review_start` is one of them: see Starting a code review below |
 | `CAPY_USAGE_ENABLED`, `RESOURCE_PLANNING_ENABLED`, `BRIDGE_PROFILE_ENABLED` | extra read-only tools; default off |
 | `OAUTH_CLIENTS` | which built-in client apps may sign in: `chatgpt`, `claude` or both, comma-separated. Unset or blank means ChatGPT only, which is how the example ships; set `chatgpt,claude` to admit Claude. A name it does not know switches sign-in off for everyone |
 | `OAUTH_REDIRECT_URIS` | further sign-in redirect addresses you admit for another MCP client; default none. See Claude and other MCP clients below |
 
 `BRIDGE_IDENTITIES_JSON`, `DOT_ROUTING_ENABLED`, `OWNERSHIP_ENABLED`, `CONTINUITY_ENABLED`, `CONTINUITY_V2_WRITES_ENABLED`, `CREW_CONNECTION_DELEGATION_ENABLED` and `WORKSPACE_AGENTS_JSON` switch on features that are not part of v0.1. Leave them unset.
+
+## Starting a code review
+
+`capy_review_start` asks Capy to review one GitHub pull request. It is off unless you add it to `CAPY_OPTIONAL_WRITES`.
+
+- **Cost.** A review can use your Capy plan's review allowance or credits. The bridge cannot see what a review costs and sets no budget. Check your Capy plan before you switch this on.
+- **Only when asked.** Nothing in the bridge starts a review by itself. The assistant must call the tool, and the tool is marked as a consequential write so a client that confirms such calls will ask you first.
+- **One pull request, one commit.** The call names the repository, the pull request number and the full head commit. Capy decides whether that pull request can be reviewed (for example open, not a draft, at that commit, reachable with your key), and its refusal is passed back as it came.
+- **No second round for the same commit.** The bridge first reads the pull request's review state. If a pending, running or completed round exists for that commit, it returns that round and starts nothing. Capy's option to refresh a finished round is never sent, and neither is a model choice; the tier can be `low` or `medium` only.
+- **Retries.** Each call carries a key you choose. If an answer is lost, repeat the call with the same key.
+- **Not for limited profiles.** A profile limited to named projects does not get this tool, because a repository names no project the bridge could check.
+
+This tool is tested against a stand-in for Capy only. It has not been run against Capy itself, so no review has been started through it.
 
 ## Claude and other MCP clients
 

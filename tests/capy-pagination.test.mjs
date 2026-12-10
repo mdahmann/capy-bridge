@@ -83,7 +83,7 @@ test('MCP rejects unsupported arguments, and read updates do not widen write or 
   assert.equal((await tool(names[0]).run(env, { projectId: 'project_other' })).structuredContent.error.code, 'field_not_permitted');
   assert.equal(calls.length, 0);
   assert.equal(OPERATIONS.size, 61);
-  assert.deepEqual(OPTIONAL_WRITES, ['capy_automation_update', 'capy_automation_run_cancel', 'capy_captain_crew_add', 'capy_captain_crew_remove', 'capy_review_update_finding_statuses']);
+  assert.deepEqual(OPTIONAL_WRITES, ['capy_automation_update', 'capy_automation_run_cancel', 'capy_captain_crew_add', 'capy_captain_crew_remove', 'capy_review_update_finding_statuses', 'capy_review_start']);
   for (const name of ['capy_thread_create', 'capy_threads_list']) assert.ok(tool(name).inputSchema.required.includes('projectId'));
   assert.equal(capyTools.some(t => t.name === 'capy_automation_trigger'), false);
 });

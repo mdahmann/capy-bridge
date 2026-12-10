@@ -5,6 +5,7 @@ import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/server/valida
 import { environment } from './d1.mjs';
 import { fakeCapy, rpc, tokens } from './helpers.mjs';
 import { capyTools, MAX_UPLOAD, OPERATIONS, OPTIONAL_WRITES } from '../src/capytools.mjs';
+import { projectOperationOffered } from '../src/capy-access.mjs';
 
 const contract = JSON.parse(readFileSync(new URL('../contracts/contract.json', import.meta.url), 'utf8'));
 // Written out here, not read from the source, so a change to what the agent may do has to be made twice.
@@ -19,7 +20,8 @@ const WRITES = ['files.upload', 'folders.file', 'folders.pin', 'folders.unfile',
   'issues.link', 'issues.relate', 'issues.unlink', 'issues.unrelate', 'issues.update', 'issues.updateLabel', 'messages.cancel', 'messages.interrupt', 'messages.send',
   'messages.sendNow', 'threads.archive', 'threads.create', 'threads.join', 'threads.leave', 'threads.read', 'threads.regenerateTitle', 'threads.rename', 'threads.subscribe',
   'threads.unarchive', 'threads.unread', 'threads.unsubscribe'];
-// Still refused: shared board structure, taking a thread over, and what spends money or starts standing work.
+// Still not taken from the pinned description: shared board structure, taking a thread over, and what spends money or
+// starts standing work. Starting a review is offered only as the narrower current operation capy_review_start.
 const STILL_OFF = ['threads.takeover', 'issues.createState', 'issues.updateState', 'issues.deleteState', 'issues.reorderStates', 'issues.setDefaultState', 'issues.setPrefix',
   'captains.create', 'reviews.start', 'reviews.settings', 'reviews.configure'];
 const EVENT = 'e'.repeat(26);
@@ -27,7 +29,7 @@ const TARGET = { fileId: 'file_1', url: 'https://bucket.r2.cloudflarestorage.com
 const error = body => body.result.isError && body.result.structuredContent.error;
 // Written out here, not read from the source, so a change to what the agent may do has to be made twice.
 const CURRENT_READS = ['capy_models_list', 'capy_review_pull', 'capy_automation_get', 'capy_automation_runs_list'];
-const CURRENT_WRITES = ['capy_automation_update', 'capy_automation_run_cancel', 'capy_captain_crew_add', 'capy_captain_crew_remove', 'capy_review_update_finding_statuses'];
+const CURRENT_WRITES = ['capy_automation_update', 'capy_automation_run_cancel', 'capy_captain_crew_add', 'capy_captain_crew_remove', 'capy_review_update_finding_statuses', 'capy_review_start'];
 // A Worker set up as Tundra's is, with all five newer writes switched on. Without it a Worker has none of them.
 const WRITER = { CAPY_OPTIONAL_WRITES: CURRENT_WRITES.join(',') };
 
@@ -173,13 +175,14 @@ test('a Worker lists and performs only the newer writes its setting names, and n
     ['capy_captain_crew_add', { captainId: 'jam_captain', threadId: 'jam_thread' }],
     ['capy_captain_crew_remove', { captainId: 'jam_captain', threadId: 'jam_thread' }],
     ['capy_review_update_finding_statuses', { repo: 'owner/repo', prNumber: 42, updates: [{ findingId: 'finding_1', status: 'resolved' }] }],
+    ['capy_review_start', { repo: 'owner/repo', prNumber: 42, headSha: 'a'.repeat(40), idempotencyKey: 'k1' }],
   ];
   assert.deepEqual(calls.map(([name]) => name), CURRENT_WRITES);
   const reader = await bridge(t), writer = await bridge(t, 'tundra', WRITER);
   const names = async w => (await w.listed()).map(tool => tool.name);
   const readerNames = await names(reader), writerNames = await names(writer);
   assert.equal(readerNames.length, 70);
-  assert.equal(writerNames.length, 75);
+  assert.equal(writerNames.length, 76);
   assert.deepEqual(writerNames.filter(name => !readerNames.includes(name)), CURRENT_WRITES);
   assert.deepEqual(readerNames, writerNames.filter(name => !CURRENT_WRITES.includes(name)));
   for (const name of CURRENT_READS) assert.ok(readerNames.includes(name), name);
@@ -562,4 +565,115 @@ test('the log names the tool and how it went, and nothing that was sent or retur
     { event: 'tool', tool: 'capy_issue_get', ok: false, code: 'invalid_resource_id' },
     { event: 'tool', tool: 'bridge_thread_watch_add', ok: false, code: 'capy_forbidden' }]);
   for (const secret of ['private', 'PRIV-1', 'not/an/id', 'capy_test']) assert.equal(lines.join('\n').includes(secret), false, secret);
+});
+
+const HEAD = 'a'.repeat(40), REVIEW = { repo: 'owner/repo', prNumber: 42, headSha: HEAD, idempotencyKey: 'review-1' };
+const STARTED = { reviewId: 'review_1', requestId: 'req_1', threadId: 'jam_review', headSha: HEAD, adopted: false };
+const round = (status, headSha = HEAD, requestId = 'req_old') => ({ requestId, status, headSha, tier: 'low', trigger: 'manual' });
+const state = rounds => ({ threadId: 'jam_review', reviewedHeadSha: null, currentRequestId: null, rounds, findings: [] });
+// Capy answers the read of the pull request's reviews with `known` and the start with `start`.
+async function reviewer(t, known, start = () => Response.json(STARTED)) {
+  const w = await bridge(t, 'tundra', { CAPY_OPTIONAL_WRITES: 'capy_review_start' });
+  w.answer = request => request.method === 'GET' ? Response.json(known) : start(request);
+  w.requests = () => w.sent.map(({ method, path, search, body }) => method === 'GET' ? [method, path + search] : [method, path, body]);
+  return w;
+}
+const READ = ['GET', '/api/v1/reviews/pulls?repo=owner%2Frepo&prNumber=42'];
+
+test('a review starts once at the named head, with only the fields the bridge allows', async t => {
+  const w = await reviewer(t, null);
+  const tool = (await w.listed()).find(x => x.name === 'capy_review_start');
+  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['headSha', 'idempotencyKey', 'prNumber', 'repo', 'tier']);
+  assert.deepEqual(tool.inputSchema.required.sort(), ['headSha', 'idempotencyKey', 'prNumber', 'repo']);
+  assert.deepEqual(tool.inputSchema.properties.tier.enum, ['low', 'medium']);
+  assert.deepEqual([tool.annotations.readOnlyHint, tool.annotations.destructiveHint, tool.annotations.idempotentHint], [false, true, false]);
+  assert.match(tool.description, /allowance or credits/);
+  assert.deepEqual((await w.tool('capy_review_start', { ...REVIEW, tier: 'low' })).result.structuredContent,
+    { status: 'started', started: true, reviewId: 'review_1', requestId: 'req_1', threadId: 'jam_review', headSha: HEAD });
+  assert.deepEqual(w.requests(), [READ, ['POST', '/api/v1/reviews', { ...REVIEW, tier: 'low' }]]);
+});
+
+test('a review is refused before any request when it asks for more than one plain round', async t => {
+  const w = await reviewer(t, null);
+  for (const extra of [{ forceRefresh: true }, { model: 'm' }, { effort: 'max' }, { shadow: true }, { sourceThreadId: 'jam_1' }, { projectId: 'project_1' }, { memorySelection: 'select' }]) {
+    assert.equal((await w.direct('capy_review_start', { ...REVIEW, ...extra })).structuredContent.error.code, 'field_not_permitted', JSON.stringify(extra));
+    assert.ok(error(await w.tool('capy_review_start', { ...REVIEW, ...extra })), JSON.stringify(extra));
+  }
+  for (const bad of [{ tier: 'high' }, { headSha: 'a'.repeat(20) }, { headSha: 'A'.repeat(40) }, { headSha: undefined }, { idempotencyKey: '' }, { idempotencyKey: undefined },
+    { idempotencyKey: 'k'.repeat(192) }, { prNumber: 0 }, { prNumber: [42, 43] }, { repo: 'owner/repo,owner/other' }, { repo: 'owner' }]) {
+    assert.equal((await w.direct('capy_review_start', { ...REVIEW, ...bad })).structuredContent.error.code, 'invalid_arguments', JSON.stringify(bad));
+    assert.equal(error(await w.tool('capy_review_start', { ...REVIEW, ...bad })).code, 'invalid_arguments', JSON.stringify(bad));
+  }
+  assert.equal(w.sent.length, 0);
+});
+
+test('a round that already exists for that head is returned and nothing is started', async t => {
+  for (const status of ['pending', 'running', 'completed']) {
+    const w = await reviewer(t, state([round('completed', 'b'.repeat(40), 'req_other_head'), round(status)]));
+    assert.deepEqual((await w.tool('capy_review_start', REVIEW)).result.structuredContent,
+      { status: 'reused', started: false, requestId: 'req_old', headSha: HEAD, roundStatus: status, threadId: 'jam_review' });
+    assert.deepEqual((await w.tool('capy_review_start', { ...REVIEW, idempotencyKey: 'review-2' })).result.structuredContent.started, false, 'a second ask with a new key starts nothing either');
+    assert.deepEqual(w.requests(), [READ, READ], status);
+  }
+});
+
+test('a failed, stale or other-head round does not stand in: one start is sent, and what Capy adopts is reported as reused', async t => {
+  for (const rounds of [[round('failed')], [round('stale')], [round('completed', 'b'.repeat(40))], []]) {
+    const w = await reviewer(t, state(rounds), () => Response.json({ ...STARTED, adopted: true }));
+    assert.deepEqual((await w.tool('capy_review_start', REVIEW)).result.structuredContent,
+      { status: 'reused', started: false, reviewId: 'review_1', requestId: 'req_1', threadId: 'jam_review', headSha: HEAD });
+    assert.deepEqual(w.requests(), [READ, ['POST', '/api/v1/reviews', REVIEW]]);
+  }
+});
+
+test('a retry of the same request carries the same key and no refresh, so Capy can answer it with the same round', async t => {
+  const w = await reviewer(t, null, () => new Response('{}', { status: 503 }));
+  assert.deepEqual(error(await w.tool('capy_review_start', REVIEW)), { code: 'upstream_http_error', status: 503, writeMayHaveSucceeded: true });
+  w.answer = request => request.method === 'GET' ? Response.json(state([round('pending', HEAD, 'req_1')])) : Response.json(STARTED);
+  assert.equal((await w.tool('capy_review_start', REVIEW)).result.structuredContent.requestId, 'req_1');
+  const posts = w.sent.filter(request => request.method === 'POST');
+  assert.deepEqual(posts.map(request => request.body), [REVIEW], 'the round found on the retry is returned without a second start');
+});
+
+test('refusals come back as Capy gave them, with a reason only when it is a short code, and nothing is retried', async t => {
+  const refused = (status, body) => () => Response.json(body, { status });
+  for (const [start, expected] of [
+    [refused(403, { _tag: 'capy/Forbidden', message: 'no access to this repository' }), { code: 'upstream_http_error', status: 403, tag: 'capy/Forbidden' }],
+    [refused(422, { _tag: 'capy/ReviewRefused', reason: 'draft_pull_request' }), { code: 'upstream_http_error', status: 422, tag: 'capy/ReviewRefused', reason: 'draft_pull_request' }],
+    [refused(422, { _tag: 'capy/ReviewRefused', reason: 'The pull request is closed. Contact billing@example.com' }), { code: 'upstream_http_error', status: 422, tag: 'capy/ReviewRefused' }],
+    [refused(402, { _tag: 'capy/PaidFeatureUnavailable', feature: 'byok' }), { code: 'upstream_http_error', status: 402, tag: 'capy/PaidFeatureUnavailable' }],
+    [refused(429, { _tag: 'capy/RateLimited', retryAfterSeconds: 30 }), { code: 'upstream_http_error', status: 429, tag: 'capy/RateLimited', retryAfterSeconds: 30 }],
+    [refused(500, { secret: 'x' }), { code: 'upstream_http_error', status: 500, writeMayHaveSucceeded: true }],
+  ]) {
+    const w = await reviewer(t, null, start);
+    assert.deepEqual(error(await w.tool('capy_review_start', REVIEW)), expected);
+    assert.equal(w.sent.filter(request => request.method === 'POST').length, 1);
+  }
+  const blind = await reviewer(t, null);
+  blind.answer = () => Response.json({ _tag: 'capy/Forbidden' }, { status: 403 });
+  assert.deepEqual(error(await blind.tool('capy_review_start', REVIEW)), { code: 'upstream_http_error', status: 403, tag: 'capy/Forbidden' });
+  assert.deepEqual(blind.requests(), [READ], 'a refused read of the pull request starts nothing');
+});
+
+test('an answer that is not the review asked for is not reported as a start', async t => {
+  for (const answer of [{ ok: true }, { ...STARTED, headSha: 'b'.repeat(40) }, { ...STARTED, reviewId: '../x' }, { ...STARTED, adopted: 'yes' }, { ...STARTED, requestId: undefined }]) {
+    const w = await reviewer(t, null, () => Response.json(answer));
+    assert.deepEqual(error(await w.tool('capy_review_start', REVIEW)), { code: 'unverifiable_answer', writeMayHaveSucceeded: true }, JSON.stringify(answer));
+  }
+  const odd = await reviewer(t, { threadId: 'jam_review' });
+  assert.deepEqual(error(await odd.tool('capy_review_start', REVIEW)), { code: 'unverifiable_answer' });
+  assert.equal(odd.sent.filter(request => request.method === 'POST').length, 0, 'an unreadable review state starts nothing');
+});
+
+test('starting a review is off unless the Worker names it, and is not offered to a project-limited profile', async t => {
+  for (const settings of [{}, { CAPY_OPTIONAL_WRITES: 'capy_review_update_finding_statuses' }, { CAPY_OPTIONAL_WRITES: 'capy_review_start,capy_reviews_start' }]) {
+    const w = await bridge(t, 'tundra', settings);
+    assert.ok(!(await w.listed()).some(tool => tool.name === 'capy_review_start'));
+    const refused = await w.tool('capy_review_start', REVIEW);
+    assert.ok(refused.error || refused.result.isError, JSON.stringify(refused));
+    assert.equal((await w.direct('capy_review_start', REVIEW)).structuredContent.error.code, 'tool_not_enabled');
+    assert.equal(w.sent.length, 0);
+  }
+  assert.equal(projectOperationOffered({ CAPY_PROJECT_IDS: ['project_1'] }, 'reviews.start'), false, 'a repository names no project, so a limited profile cannot be checked');
+  assert.equal(projectOperationOffered({ CAPY_PROJECT_IDS: '*' }, 'reviews.start'), true);
 });
