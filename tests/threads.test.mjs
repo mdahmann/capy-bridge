@@ -114,6 +114,36 @@ test('tags inside code, quotes and links do not count, and neither do tool messa
   assert.equal(w.wakes().length, 0);
 });
 
+test('a tag anywhere inside a link does not count, however the link is written; a tag beside one does', async t => {
+  const w = await bridge(t);
+  await w.subscribe();
+  await w.tool('add', { thread_id: THREAD });
+  await w.run();
+  for (const link of [
+    '[see [the note] ' + TAG + '](https://example.com)',
+    '[a \\] bracket ' + TAG + '](https://example.com)',
+    '[[' + TAG + '](https://example.com)',
+    '![' + TAG + '](https://example.com/a.png)',
+    '[page](https://example.com/a_(b)?who=' + TAG + ')',
+    '[page](https://example.com/a_(' + TAG + '))',
+    '[page](/a\\)' + TAG + ')',
+    '[page](/a(b ' + TAG + ')',
+    '[page](</a b> "' + TAG + '")',
+    '[' + TAG + '](https://example.com/a_(b))',
+    '[one](/1) and [two [' + TAG + ']](/2(x))',
+  ]) w.say(link);
+  await w.run();
+  assert.equal(w.wakes().length, 0);
+  const beside = [
+    '[note] ' + TAG + ' (see above)',
+    '[page](https://example.com/a_(b)) ' + TAG,
+    TAG + ' [page](/a\\)b) and [x',
+    '(' + TAG + ') [page](/a)',
+  ].map(text => w.say(text).id);
+  for (let n = 0; n < 3; n++) await w.run();
+  assert.deepEqual(w.wakes().flatMap(x => x.data.mentions.map(m => m.messageId)), beside);
+});
+
 test('an edit that adds a tag wakes, naming the message it replaces; editing a message that already woke does not', async t => {
   const w = await bridge(t);
   await w.subscribe();
@@ -316,7 +346,7 @@ for (const status of [400, 422]) {
   });
 }
 
-for (const filler of ['[', '[](']) {
+for (const filler of ['[', '[](', '[[](', '\\[', '`', 'http://[', '](']) {
   test('a 1 MB message of ' + filler + ' is passed over at once, and a 60 KB one is read at once with its tag still counted', async t => {
     const w = await bridge(t);
     await w.subscribe();

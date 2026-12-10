@@ -150,7 +150,9 @@ export async function resolveIdentityEnvironment(env, grant, now = Date.now()) {
 
 // Called only after owner authentication (or by an operator's explicit database workflow). The
 // browser requesting authorization cannot create or choose this immutable mapping.
-export async function approveIdentity(env, pairingCode, id, now = Date.now()) {
+// The owner's page also names the request it showed: the write then approves that request and no other, even
+// if the code came to stand for a different one in between.
+export async function approveIdentity(env, pairingCode, id, now = Date.now(), requestId = null) {
   if (!resolveProfile(env, id)) return false;
   const root = source(env);
   const [, , approved] = await root.DB.batch([
@@ -159,11 +161,12 @@ export async function approveIdentity(env, pairingCode, id, now = Date.now()) {
       'AND NOT EXISTS (SELECT 1 FROM oauth_spent_refresh s WHERE s.grant_id = oauth_grant_identities.grant_id)'),
     root.DB.prepare('INSERT OR IGNORE INTO oauth_grant_identities (grant_id, identity_id, approved_at) ' +
       'SELECT id, ?, ? FROM oauth_requests WHERE pairing_code = ? AND approved = 0 AND code_hash IS NULL AND expires_at > ? ' +
-      'AND (SELECT count(*) FROM oauth_grant_identities) < ?')
-      .bind(id, now, pairingCode, now, MAX_GRANTS),
+      'AND (? IS NULL OR id = ?) AND (SELECT count(*) FROM oauth_grant_identities) < ?')
+      .bind(id, now, pairingCode, now, requestId, requestId, MAX_GRANTS),
     root.DB.prepare('UPDATE oauth_requests SET approved = 1 WHERE pairing_code = ? AND approved = 0 AND code_hash IS NULL AND expires_at > ? ' +
+      'AND (? IS NULL OR id = ?) ' +
       'AND EXISTS (SELECT 1 FROM oauth_grant_identities gi WHERE gi.grant_id = oauth_requests.id AND gi.identity_id = ?)')
-      .bind(pairingCode, now, id),
+      .bind(pairingCode, now, requestId, requestId, id),
   ]);
   return approved.meta.changes === 1;
 }

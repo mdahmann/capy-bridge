@@ -2,7 +2,7 @@
 // a request is the owner's only if it carries a token signed by the account's Access keys, issued for this
 // application, unexpired, and for the owner's email. Without the three Access bindings it refuses everyone.
 import { boundedText, unb64 } from './crypto.mjs';
-import { clientProfile, page, privacyNotice } from './oauth.mjs';
+import { allowedRedirect, clientProfile, page, privacyNotice } from './oauth.mjs';
 import { allIdentityEnvironments, approveIdentity, identityId, resolveProfile } from './identities.mjs';
 
 const KEYS_MS = 10 * 60_000, REFETCH_MS = 60_000, SKEW_MS = 60_000;
@@ -83,15 +83,19 @@ function form(env, title, lines, status = 200) {
 const refused = () => page('Not available', ['This page is only for the owner of this bridge, signed in through Cloudflare Access.'], null, 403);
 
 const CLIENT_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude', other: 'an app listed in OAUTH_REDIRECT_URIS' };
-const pending = (env, code, now) => env.DB.prepare('SELECT id, client_id, redirect_uri, created_at FROM oauth_requests ' +
-  'WHERE pairing_code = ? AND approved = 0 AND code_hash IS NULL AND expires_at > ?').bind(code, now).first();
+const pending = (env, code, now) => env.DB.prepare('SELECT r.id, r.client_id, r.redirect_uri, r.created_at, c.redirect_uris FROM oauth_requests r ' +
+  'LEFT JOIN oauth_clients c ON c.id = r.client_id WHERE r.pairing_code = ? AND r.approved = 0 AND r.code_hash IS NULL AND r.expires_at > ?').bind(code, now).first();
+// The same test the sign-in itself must pass: the app's registration and this request's address are both still allowed.
+function admitted(env, row) {
+  try { return Boolean(clientProfile(JSON.parse(row.redirect_uris), env)) && allowedRedirect(row.redirect_uri, env); } catch { return false; }
+}
 
 // The pairing code alone tells the owner nothing about who started the sign-in, and anyone can start one.
 // So the first post only shows the stored request; nothing is approved until the owner confirms that request.
 async function review(env, row, code, id, profile, now) {
   const others = (await env.DB.prepare('SELECT count(*) AS n FROM oauth_requests WHERE approved = 0 AND code_hash IS NULL AND expires_at > ? AND id != ?')
     .bind(now, row.id).first())?.n ?? 0;
-  const app = CLIENT_NAMES[clientProfile([row.redirect_uri], env)] ?? 'an app this bridge no longer admits';
+  const app = CLIENT_NAMES[clientProfile([row.redirect_uri], env)];
   const connector = /^https:\/\/chatgpt\.com\/connector\/oauth\/([A-Za-z0-9_-]+)$/.exec(row.redirect_uri)?.[1];
   const minutes = Math.max(0, Math.floor((now - row.created_at) / 60_000));
   const hidden = (name, value) => '<input type="hidden" name="' + name + '" value="' + escape(value) + '">';
@@ -132,9 +136,10 @@ export async function approve(request, env, now = Date.now()) {
   const missing = () => form(env, 'No connection is waiting with that code', ['Check the code in the app window. A code stops working after ten minutes.']);
   const row = code.length === 8 && await pending(env, code, now);
   if (!row) return missing();
+  if (!admitted(env, row)) return form(env, 'This bridge no longer admits that app', ['The app or address behind this code is not in this bridge\'s settings any more, so the sign-in cannot be approved. Nothing was approved.'], 409);
   // A confirmation counts only for the very request the owner was shown.
   if (fields.getAll('confirm').length !== 1 || fields.get('confirm') !== row.id) return review(env, row, code, id, profile, now);
-  const approved = await approveIdentity(env, code, id, now);
+  const approved = await approveIdentity(env, code, id, now, row.id);
   console.log(JSON.stringify({ event: 'approval', approved }));
   return approved ? page('Approved', ['This connection uses ' + escape(profile.name) + '. The app window continues by itself within a few seconds.']) : missing();
 }

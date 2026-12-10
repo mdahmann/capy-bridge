@@ -188,6 +188,18 @@ test('owner approval atomically chooses one immutable profile when approvals rac
   assert.equal(await approveIdentity(env, request.pairing, 'legacy'), false);
 });
 
+test('an approval that names a request approves only that request, in the write itself', async () => {
+  const env = configured(), request = await signIn(env), other = await signIn(env, 'w'.repeat(50));
+  const state = () => [env.DB.raw.prepare('SELECT count(*) n FROM oauth_requests WHERE approved = 1').get().n, env.DB.raw.prepare('SELECT count(*) n FROM oauth_grant_identities').get().n];
+  for (const wrong of [other.request, 'x'.repeat(24), '']) {
+    assert.equal(await approveIdentity(env, request.pairing, 'kiwi', Date.now(), wrong), false);
+    assert.deepEqual(state(), [0, 0], 'neither the binding nor the approval is written');
+  }
+  assert.equal(await approveIdentity(env, request.pairing, 'kiwi', Date.now(), request.request), true);
+  assert.deepEqual(state(), [1, 1]);
+  assert.equal(env.DB.raw.prepare('SELECT approved FROM oauth_requests WHERE id=?').get(other.request).approved, 0);
+});
+
 test('approval failure rolls back identity binding and approval together', async () => {
   const env = configured(), request = await signIn(env);
   env.DB.raw.exec("CREATE TRIGGER fail_approval BEFORE UPDATE OF approved ON oauth_requests BEGIN SELECT RAISE(ABORT,'approval_failed'); END");

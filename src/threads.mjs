@@ -34,14 +34,49 @@ export const definition = {
         messageId: text, rootId: text, occurredAt: { type: 'string', format: 'date-time' }, match: { const: 'text_tag' }, source: { enum: ['user', 'assistant'] } } } } } },
 };
 
-// Every pattern here takes time in proportion to the text: link text holds no bracket and a link target no
-// parenthesis, so no two attempts at a link scan the same characters.
+// Each array holds, for every position, where the next such character is, so no search is ever repeated.
+function nextOf(body, test) {
+  const at = new Int32Array(body.length + 3).fill(-1);
+  for (let i = body.length - 1; i >= 0; i--) at[i] = test(body[i]) ? i : at[i + 1];
+  return at;
+}
+// Where each opening bracket closes, counting nested pairs and skipping a character that follows a backslash.
+function pairs(body, open, close) {
+  const at = new Int32Array(body.length + 3).fill(-1), waiting = [];
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === '\\') i++;
+    else if (body[i] === open) waiting.push(i);
+    else if (body[i] === close && waiting.length) at[waiting.pop()] = i;
+  }
+  return at;
+}
+// Takes out inline code, bare addresses and links, in one pass from the left. A link is read two ways and the
+// longer reading wins: the plain one (text to the first closing bracket, target to the first closing parenthesis)
+// and the Markdown one (nested brackets, balanced parentheses, backslash escapes). So a tag anywhere inside link
+// text or a link target never counts. Every step looks its answer up, so the time is in proportion to the text.
+function prose(body) {
+  const tick = nextOf(body, c => c === '`'), line = nextOf(body, c => c === '\n'), space = nextOf(body, c => /\s/.test(c));
+  const bracket = nextOf(body, c => c === ']'), paren = nextOf(body, c => c === ')');
+  const brackets = pairs(body, '[', ']'), parens = pairs(body, '(', ')');
+  let out = '', kept = 0, i = 0;
+  const drop = end => { out += body.slice(kept, i); i = kept = end; };
+  while (i < body.length) {
+    const c = body[i];
+    if (c === '`' && tick[i + 1] !== -1 && (line[i + 1] === -1 || tick[i + 1] < line[i + 1])) drop(tick[i + 1] + 1);
+    else if (c === 'h' && (body.startsWith('http://', i) || body.startsWith('https://', i))) drop(space[i] === -1 ? body.length : space[i]);
+    else if (c === '[') {
+      let end = -1;
+      for (const closes of [bracket[i + 1], brackets[i]]) if (closes !== -1 && body[closes + 1] === '(') end = Math.max(end, paren[closes + 2], parens[closes + 1]);
+      if (end === -1) i++; else drop(end + 1);
+    } else i++;
+  }
+  return out + body.slice(kept);
+}
 function tags(message, env) {
   let body = String(message.text ?? '');
   if (body.length > LONGEST) return false;
   body = body.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '').replace(/(?:```|~~~)[\s\S]*$/, '');
-  body = body.split('\n').filter(line => !line.trimStart().startsWith('>')).join('\n').replace(/`[^`\n]*`|https?:\/\/\S+|\[[^[\]]*\]\([^()]*\)/g, '');
-  return body.includes('<@' + env.ACTOR_ID + '>');
+  return prose(body.split('\n').filter(line => !line.trimStart().startsWith('>')).join('\n')).includes('<@' + env.ACTOR_ID + '>');
 }
 
 const view = row => ({ thread_id: row.thread, project_id: row.project, added_at: new Date(row.added_at).toISOString(),

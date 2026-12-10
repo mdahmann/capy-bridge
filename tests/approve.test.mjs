@@ -192,6 +192,31 @@ test('only the protected owner page lists profiles and requires an explicit sele
   assert.equal(env.DB.raw.prepare('SELECT identity_id FROM oauth_grant_identities WHERE grant_id=?').get(s.request).identity_id, 'kiwi', 'another form submission cannot reassociate an approved grant');
 });
 
+test('a sign-in from an app this bridge no longer admits cannot be reviewed or approved', async t => {
+  const env = bridge(t), claude = 'https://claude.ai/api/mcp/auth_callback';
+  env.OAUTH_CLIENTS = 'chatgpt,claude';
+  const clientId = (await (await registerClient(env, claude)).json()).client_id;
+  const query = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: claude, state: 'st',
+    code_challenge: challengeFor('v'.repeat(50)), code_challenge_method: 'S256', resource: ORIGIN + '/mcp' });
+  const pairing = /<strong>([A-Z2-9]{4})-([A-Z2-9]{4})<\/strong>/.exec(await (await call(env, '/authorize?' + query)).text()).slice(1).join('');
+  const row = env.DB.raw.prepare('SELECT id FROM oauth_requests WHERE pairing_code = ?').get(pairing);
+  const shown = await submit(env, await token(), pairing);
+  assert.match(await shown.text(), /Client app: <strong>Claude<\/strong>/);
+
+  env.OAUTH_CLIENTS = 'chatgpt';
+  for (const confirm of [undefined, row.id]) {
+    const response = await submit(env, await token(), pairing, ORIGIN, undefined, confirm);
+    assert.equal(response.status, 409);
+    const html = await response.text();
+    assert.match(html, /no longer admits that app/);
+    assert.equal(html.includes('name="confirm"'), false, 'no confirmation is offered');
+    assert.equal(approved(env), 0);
+    assert.equal(env.DB.raw.prepare('SELECT count(*) n FROM oauth_grant_identities').get().n, 0);
+  }
+  env.OAUTH_CLIENTS = 'chatgpt,claude';
+  assert.match(await (await submit(env, await token(), pairing, ORIGIN, undefined, row.id)).text(), /Approved/);
+});
+
 test('profile arguments cannot bypass owner authentication or the same-origin approval requirement', async t => {
   const env = identities(bridge(t)), s = await signIn(env);
   assert.equal((await submit(env, await token({ email: 'stranger@example.com' }), s.pairing, ORIGIN, 'legacy')).status, 403);
