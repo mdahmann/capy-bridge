@@ -2,7 +2,7 @@
 //
 // Each run reads what is new in up to eight watched threads, least recently read first. What a thread held
 // when the watch was added wakes nobody. A tag is the agent's `<@user id>` in a message's own text; text inside
-// code, quotes and links does not count.
+// code, quotes and links does not count, and a message longer than 64 KB is not looked at.
 import { capy, CapyError } from './capy.mjs';
 import { canonical, sha256hex } from './crypto.mjs';
 import { HELD, projectScope, queue } from './deliveries.mjs';
@@ -11,7 +11,7 @@ import { identityEnabled, identityId, projectAllowed } from './identities.mjs';
 import { isBridgeAuthored } from './bridge-authors.mjs';
 
 export const THREAD_EVENT = 'capy.thread.mention', THREAD_SCOPE = 'capy:managed-threads', MAX_WATCHES = 16;
-const PAGE = 50, BASELINE_PAGES = 4, READS = 8, REMEMBER = 100, MENTIONS = 50, RECENT_MS = 10 * 60_000, RECENT_PAGES = 2;
+const PAGE = 50, LONGEST = 64 * 1024, BASELINE_PAGES = 4, READS = 8, REMEMBER = 100, MENTIONS = 50, RECENT_MS = 10 * 60_000, RECENT_PAGES = 2;
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 // Capy's message ids begin with their time, so the first id that could belong to a moment is a place to read from.
 export function position(ms) {
@@ -34,9 +34,13 @@ export const definition = {
         messageId: text, rootId: text, occurredAt: { type: 'string', format: 'date-time' }, match: { const: 'text_tag' }, source: { enum: ['user', 'assistant'] } } } } } },
 };
 
+// Every pattern here takes time in proportion to the text: link text holds no bracket and a link target no
+// parenthesis, so no two attempts at a link scan the same characters.
 function tags(message, env) {
-  let body = String(message.text ?? '').replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '').replace(/(?:```|~~~)[\s\S]*$/, '');
-  body = body.split('\n').filter(line => !line.trimStart().startsWith('>')).join('\n').replace(/`[^`\n]*`|https?:\/\/\S+|\[[^\]]*\]\([^)]*\)/g, '');
+  let body = String(message.text ?? '');
+  if (body.length > LONGEST) return false;
+  body = body.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '').replace(/(?:```|~~~)[\s\S]*$/, '');
+  body = body.split('\n').filter(line => !line.trimStart().startsWith('>')).join('\n').replace(/`[^`\n]*`|https?:\/\/\S+|\[[^[\]]*\]\([^()]*\)/g, '');
   return body.includes('<@' + env.ACTOR_ID + '>');
 }
 
@@ -83,6 +87,8 @@ async function check(env, watch, subs, now, held) {
   const identity = identityId(env);
   const seen = JSON.parse(watch.seen), mentions = [];
   let cursor = watch.cursor, more = true;
+  // Marked read before reading, so a thread whose read never finishes does not stay first in line.
+  await env.DB.prepare('UPDATE watches SET checked_at = ? WHERE identity_id = ? AND enrollment = ? AND ' + HELD).bind(now, identity, watch.enrollment, held.lease, identity).run();
   const read = async after => {
     const body = await capy(env, '/threads/' + watch.thread + '/messages', { limit: PAGE, after }, held.deadline);
     for (const m of body.items) {
