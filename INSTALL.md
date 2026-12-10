@@ -172,7 +172,7 @@ This is a separate decision. The Worker can scan Capy once a minute and post a s
 
 What has been observed: a compatible host accepting the signed request with HTTP 2xx. What has not: an ordinary ChatGPT chat taking a turn because of it. Do not rely on it.
 
-1. Set `CALLBACK_HOSTS` to the exact host that should receive notifications. Every other destination stays refused. From then on, accepting a subscription posts a signed verification request to that host.
+1. Set `CALLBACK_HOSTS` to the exact host that should receive notifications. For ChatGPT that is `connectors.api.openai.com`, the address its connector events call back from; it is the value used on the author's own deployments of earlier builds and has not been run with this package. Every other destination stays refused, and with the setting empty nothing is sent. From then on, accepting a subscription posts a signed verification request to that host.
 2. Add the cron trigger `* * * * *`.
 3. Check `/health` and read [docs/RECOVERY.md](docs/RECOVERY.md).
 
