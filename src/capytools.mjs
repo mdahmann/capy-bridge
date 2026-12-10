@@ -33,7 +33,8 @@ const GATED = {
 // Work content the agent may read, the everyday writes, preparing a file upload, and what keeps work in order:
 // thread housekeeping, folders and pins, labels, undoing a relation or a link, and stopping or releasing a
 // message. Not here on purpose: environment variables, standing automation control, usage and billing, review configuration,
-// board states and the issue prefix, taking a thread over, creating a captain and starting a review. The three
+// board states and the issue prefix, taking a thread over and creating a captain. Starting a review is not in this
+// list either: the request for it is written below but held, and no tool reaches it. The three
 // progress streams are long-lived responses and are not built.
 export const OPERATIONS = new Set([
   'attachments.download', 'attachments.list', 'captains.crew', 'captains.digest', 'captains.get', 'captains.list', 'folders.list', 'folders.threads',
@@ -51,6 +52,10 @@ const pathId = name => ({ name, in: 'path', required: true, schema: ID_INPUT });
 const AUTOMATION = pathId('automationId'), CAPTAIN = pathId('captainId');
 const REPO = { type: 'string', maxLength: 140, pattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' };
 const PR_NUMBER = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
+// A review is tied to one full commit id, so a pull request that moved since the user looked is not reviewed by
+// surprise. The highest tier is not offered, and a tier is always sent: left out, Capy would use the repository's
+// stored default, which can be the highest.
+const HEAD_SHA = { type: 'string', pattern: '^[0-9a-f]{40}$' }, REVIEW_TIERS = ['low', 'medium'];
 // Explicit updates to two existing reads, reviewed against Capy's 2026-12-06 public schema.
 // These retain the pinned operation IDs, paths, and permissions. Omitting limit keeps the
 // existing no-query request and Capy's default page size; an explicit limit is bounded to 50.
@@ -250,6 +255,33 @@ async function call(env, op, schema, input) {
   if (!op.selectResult) return result(answer.data);
   const selected = answer.data && typeof answer.data === 'object' && !Array.isArray(answer.data) ? op.selectResult(answer.data, input) : null;
   return selected === null ? failure('unverifiable_answer', op.method === 'GET' ? {} : { writeMayHaveSucceeded: true }) : result(selected);
+}
+
+// Starts one review through Capy's own start request, which is the only place that knows whether the pull
+// request can be reviewed (open, not a draft, this head, this base, this key's access) and whether a round for it
+// already exists. The bridge does not judge either from what it can read: a round with the same head may belong
+// to another base. It sends the named head and the caller's key, never a refresh, and reports whether Capy
+// started a round or adopted one it had. Capy's options to pick a model or record a source thread are never sent.
+//
+// HELD. This request is written and tested but is not a tool: nothing lists it, no setting switches it on, and a
+// call to capy_review_start is a call to a tool that does not exist. A review can spend allowance or credits, so
+// each run needs the owner's approval of that repository, pull request, head, base and tier, checked when it
+// runs. A Worker setting is not that, and neither is a client's own prompt. The bridge also has no trustworthy way
+// to learn a pull request's current head and base. Do not register this as a tool until both exist.
+const REVIEW_FIELDS = ['repo', 'prNumber', 'headSha', 'idempotencyKey', 'tier'];
+export async function requestReviewStart(env, input) {
+  if (!env.CAPY_API_KEY) return failure('bridge_has_no_capy_key');
+  if (Object.keys(input).some(key => !REVIEW_FIELDS.includes(key))) return failure('field_not_permitted');
+  const { repo, prNumber, headSha, idempotencyKey, tier = 'low' } = input;
+  if (typeof repo !== 'string' || repo.length > REPO.maxLength || !new RegExp(REPO.pattern).test(repo) || !Number.isSafeInteger(prNumber) || prNumber < 1
+    || typeof headSha !== 'string' || !new RegExp(HEAD_SHA.pattern).test(headSha) || typeof idempotencyKey !== 'string' || !idempotencyKey || idempotencyKey.length > 191
+    || !REVIEW_TIERS.includes(tier)) return failure('invalid_arguments');
+  const answer = await send(env, 'POST', '/api/v1/reviews', { repo, prNumber, headSha, idempotencyKey, tier });
+  if (answer.failed) return answer.failed;
+  const { reviewId, requestId, threadId, adopted } = answer.data ?? {};
+  if (![reviewId, requestId, threadId].every(id => typeof id === 'string' && RESOURCE_ID.test(id)) || answer.data.headSha !== headSha || typeof adopted !== 'boolean')
+    return failure('unverifiable_answer', { writeMayHaveSucceeded: true });
+  return result({ status: adopted ? 'adopted' : 'started', started: !adopted, reviewId, requestId, threadId, headSha, tier });
 }
 
 // Uploads one file whose content came in the tool call: asks Capy where it goes, puts the bytes there, and

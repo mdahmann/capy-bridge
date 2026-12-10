@@ -160,12 +160,18 @@ Approving grants that connection ordinary Capy writes as well as reads, with the
 | `PRIVACY_NOTICE_URL` | the https address of your privacy notice, linked from the sign-in page and the approval form. Unset, those pages say no notice was published. See [PRIVACY-NOTICE-TEMPLATE.md](PRIVACY-NOTICE-TEMPLATE.md) |
 | `OPERATOR_CONTACT` | a name or address shown on those pages as the operator, at most 200 characters |
 | `BRIDGE_PROFILE_NAME` | the name the agent's messages are labelled with; default is `TARGET` with a capital letter |
-| `CAPY_OPTIONAL_WRITES` | names of newer Capy write tools to list; default none |
+| `CAPY_OPTIONAL_WRITES` | names of newer Capy write tools to list; default none. Starting a review is not one of them: see Starting a code review below |
 | `CAPY_USAGE_ENABLED`, `RESOURCE_PLANNING_ENABLED`, `BRIDGE_PROFILE_ENABLED` | extra read-only tools; default off |
 | `OAUTH_CLIENTS` | which built-in client apps may sign in: `chatgpt`, `claude` or both, comma-separated. Unset or blank means ChatGPT only, which is how the example ships; set `chatgpt,claude` to admit Claude. A name it does not know switches sign-in off for everyone |
 | `OAUTH_REDIRECT_URIS` | further sign-in redirect addresses you admit for another MCP client; default none. See Claude and other MCP clients below |
 
 `BRIDGE_IDENTITIES_JSON`, `DOT_ROUTING_ENABLED`, `OWNERSHIP_ENABLED`, `CONTINUITY_ENABLED`, `CONTINUITY_V2_WRITES_ENABLED`, `CREW_CONNECTION_DELEGATION_ENABLED` and `WORKSPACE_AGENTS_JSON` switch on features that are not part of v0.1. Leave them unset.
+
+## Starting a code review
+
+The bridge does not start Capy code reviews. Start a review in Capy itself. The bridge can still read a pull request's existing review rounds, and triage findings if you switch that on.
+
+Why it is held: a review can use your plan's review allowance or credits, so each one should be approved by you for that exact pull request, commit, base and tier at the moment it runs. A Worker setting is not that approval, and an MCP client's own confirmation prompt is the client's choice, which the bridge cannot require. The bridge also cannot read a pull request's current commit and base branch for itself. `capy_review_start` is therefore not a tool on any Worker, and naming it in `CAPY_OPTIONAL_WRITES` is treated like any unknown name: it switches every optional write off.
 
 ## Claude and other MCP clients
 
