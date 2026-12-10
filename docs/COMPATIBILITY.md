@@ -14,9 +14,9 @@ This release is built from that description. Compared with builds made from the 
 | Client | Sign-in | Status |
 |---|---|---|
 | ChatGPT custom MCP connectors | built in | Used with earlier private builds of this code. Not yet connected to this package. |
-| Claude (`claude.ai` custom connectors) | built in; admitted when `OAUTH_CLIENTS` names it, as the example configuration does | Exercised by the test suite with a stand-in client only. No real Claude sign-in has been observed. |
+| Claude (`claude.ai` custom connectors) | built in, off unless `OAUTH_CLIENTS` names it | Exercised by the test suite with a stand-in client only. No real Claude sign-in has been observed. |
 | Any other remote MCP client | only at addresses listed in `OAUTH_REDIRECT_URIS` | Exercised by the test suite with stand-in clients only. No real client has been tried. |
 
-**Upgrading.** The Worker's own default is unchanged: with no `OAUTH_CLIENTS` setting, only ChatGPT may sign in, as before. The example configuration for new installs now sets `chatgpt,claude`; an existing install admits Claude only if you add that setting yourself. One narrowing: a client that is not ChatGPT can no longer add or remove thread watches, and removing a client from the settings now also stops its pending sign-ins and token refreshes, not only its tool calls.
+**Upgrading.** The Worker's own default is unchanged: with no `OAUTH_CLIENTS` setting, only ChatGPT may sign in, as before. Claude and other clients are admitted only by the settings above, on new and existing installs alike. One narrowing: a client that is not ChatGPT can no longer add or remove thread watches, and removing a client from the settings now also stops its pending sign-ins and token refreshes, not only its tool calls.
 
 Event subscriptions, notifications and changes to the thread watch list are offered to ChatGPT only. See [INSTALL.md](../INSTALL.md), Claude and other MCP clients.

@@ -12,17 +12,17 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'
 const example = JSON.parse(read('wrangler.example.jsonc').split('\n').filter(line => !line.trim().startsWith('//')).join('\n'));
 const OFF = ['BRIDGE_IDENTITIES_JSON', 'DOT_ROUTING_ENABLED', 'OWNERSHIP_ENABLED', 'CONTINUITY_ENABLED', 'CONTINUITY_V2_WRITES_ENABLED',
   'CREW_CONNECTION_DELEGATION_ENABLED', 'WORKSPACE_AGENTS_JSON', 'CAPY_OPTIONAL_WRITES', 'CAPY_USAGE_ENABLED', 'RESOURCE_PLANNING_ENABLED',
-  'BRIDGE_PROFILE_ENABLED', 'OAUTH_REDIRECT_URIS', 'CREW_RENEW_ON_SUBSCRIBE', 'IDENTITY_ID'];
+  'BRIDGE_PROFILE_ENABLED', 'OAUTH_CLIENTS', 'OAUTH_REDIRECT_URIS', 'CREW_RENEW_ON_SUBSCRIBE', 'IDENTITY_ID'];
 // The stand-in database is built from schema.sql only, as INSTALL.md says; the settings are the example's.
 const install = () => ({ DB: environment().DB, ...example.vars, CAPY_API_KEY: 'capy_test',
   SUBSCRIPTION_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString('base64') });
 
 test('the example configuration has no schedule, no callback host, no optional setting and no secret', () => {
   assert.deepEqual(Object.keys(example).sort(), ['compatibility_date', 'd1_databases', 'main', 'name', 'vars']);
-  assert.deepEqual(Object.keys(example.vars).sort(), ['ACCESS_AUD', 'ACCESS_TEAM_DOMAIN', 'ACTOR_ID', 'CALLBACK_HOSTS', 'OAUTH_CLIENTS', 'OWNER_EMAIL', 'TARGET']);
+  assert.deepEqual(Object.keys(example.vars).sort(), ['ACCESS_AUD', 'ACCESS_TEAM_DOMAIN', 'ACTOR_ID', 'CALLBACK_HOSTS', 'OWNER_EMAIL', 'TARGET']);
   assert.equal(example.vars.CALLBACK_HOSTS, '');
-  // The example names both built-in client apps; the Worker's own fallback, with the line removed, is ChatGPT alone.
-  assert.equal(example.vars.OAUTH_CLIENTS, 'chatgpt,claude');
+  // The shipped example admits ChatGPT alone; naming Claude is a line the operator uncomments on purpose.
+  assert.match(read('wrangler.example.jsonc'), /^\s*\/\/ "OAUTH_CLIENTS": "chatgpt,claude"$/m);
   for (const name of OFF) assert.equal(name in example.vars, false, name);
   assert.equal(example.d1_databases[0].database_id, '00000000-0000-0000-0000-000000000000');
   assert.match(read('.gitignore'), /^wrangler\.jsonc$/m);
