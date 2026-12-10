@@ -167,9 +167,9 @@ Approving grants that connection ordinary Capy writes as well as reads, with the
 
 `BRIDGE_IDENTITIES_JSON`, `DOT_ROUTING_ENABLED`, `OWNERSHIP_ENABLED`, `CONTINUITY_ENABLED`, `CONTINUITY_V2_WRITES_ENABLED`, `CREW_CONNECTION_DELEGATION_ENABLED` and `WORKSPACE_AGENTS_JSON` switch on features that are not part of v0.1. Leave them unset.
 
-## Claude and other MCP clients (untested)
+## Claude and other MCP clients (untested with this package)
 
-Sign-in is accepted only from client apps whose redirect address the Worker recognises. As shipped, only ChatGPT may sign in. To admit Claude (`claude.ai`) as well, uncomment the `OAUTH_CLIENTS` line in your `wrangler.jsonc` so it reads `"OAUTH_CLIENTS": "chatgpt,claude"`, add the comma the line before it then needs, and deploy again. A Worker with no `OAUTH_CLIENTS` setting admits ChatGPT alone, so upgrading an existing install changes nothing until you add the setting. Only ChatGPT has been used with earlier builds of this code; a Claude sign-in has been exercised in the test suite only, not with the real app.
+Sign-in is accepted only from client apps whose redirect address the Worker recognises. As shipped, only ChatGPT may sign in. To admit Claude (`claude.ai`) as well, uncomment the `OAUTH_CLIENTS` line in your `wrangler.jsonc` so it reads `"OAUTH_CLIENTS": "chatgpt,claude"`, add the comma the line before it then needs, and deploy again. A Worker with no `OAUTH_CLIENTS` setting admits ChatGPT alone, so upgrading an existing install changes nothing until you add the setting. ChatGPT and, since 10 December 2026, Claude have been used with the author's own deployment of an earlier build of this code. With this package, a Claude sign-in has been exercised in the test suite only.
 
 To admit another standards-following remote MCP client, list its exact OAuth redirect address in `OAUTH_REDIRECT_URIS`, comma-separated, at most eight:
 

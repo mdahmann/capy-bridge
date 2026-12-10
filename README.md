@@ -61,9 +61,9 @@ Follow [INSTALL.md](INSTALL.md) from top to bottom.
 
 - The build and the test suite pass locally from a clean copy.
 - On a live Cloudflare account: database, secrets and deploy ran as written. Access application created and redirect observed; owner sign-in, pairing/token exchange and first authenticated call not verified.
-- This package has not been connected to ChatGPT or any other client. Earlier private builds of this code were used with ChatGPT's custom MCP connectors; that history is not a test of this package.
+- ChatGPT is in daily use against my own deployment, which runs an earlier private build of this code, and Claude was connected to that same deployment on 10 December 2026: sign-in, approval and token exchange are in its records, and it works there. This packaged v0.1.0 build has not itself been deployed and connected yet.
 - Dots and wake-ups: the notification and wake features ship off by default and have not been run on a fresh install of this package. They run on my own deployments of earlier private builds, with ChatGPT only, and that is not evidence that a new install works end to end. A regular thread reads or writes only when you ask and never wakes on its own. Setting up a Dot needs its own Capy account and event subscriptions: see Notifications in [INSTALL.md](INSTALL.md).
-- Clients: ChatGPT is admitted as shipped. Claude (`claude.ai`) can be switched on with one line in the configuration; Claude sign-in is not yet verified, and Claude gets the tools only, with no wake-ups. Any other MCP client has to be listed by you and is untested: see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+- Clients: ChatGPT is admitted as shipped. Claude (`claude.ai`) can be switched on with one line in the configuration; it works on my own deployment and has not been tried with this package. Claude gets the tools only, with no wake-ups. Any other MCP client has to be listed by you and is untested: see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Permissions
 
