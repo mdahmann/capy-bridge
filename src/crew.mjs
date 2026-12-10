@@ -1,6 +1,6 @@
 import { canonical, randomToken, sha256hex } from './crypto.mjs';
 
-export const CREW_LIMITS = Object.freeze({ workers: 16, jobs: 128, jobsPerWorker: 32, storedJobs: 512, globalStoredJobs: 4096,
+export const CREW_LIMITS = Object.freeze({ workers: 16, storedWorkers: 64, globalStoredWorkers: 1024, jobs: 128, jobsPerWorker: 32, storedJobs: 512, globalStoredJobs: 4096,
   attempts: 3, workerTtlSeconds: 86400, jobTtlSeconds: 3600, retentionMs: 86400000 });
 export class CrewError extends Error {
   constructor(reason) { super(reason); this.name = 'CrewError'; this.reason = reason; }
@@ -71,6 +71,8 @@ export async function authenticateCrewWorker(env, grant, workerId, token, now) {
   return row;
 }
 
+// Revoked and expired rows stay until maintenance retention ends, so each grant's
+// stored rows are capped too; one grant cannot exhaust the bridge-wide table.
 export async function registerCrewWorker(env, grant, args, now) {
   enabled(env, grant);
   const name = string(args.name, 1, 80).trim(), role = string(args.role ?? 'worker', 1, 40).trim();
@@ -80,8 +82,9 @@ export async function registerCrewWorker(env, grant, args, now) {
   const result = await stmt(env, `INSERT INTO crew_workers (id, grant_id, name, role, token_hash, created_at, expires_at)
     SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${grantLive}
     AND (SELECT COUNT(*) FROM crew_workers WHERE grant_id = ? AND revoked_at IS NULL AND expires_at > ?) < ?
-    AND (SELECT COUNT(*) FROM crew_workers) < 1024`, workerId, grant, name, role, hash, time, time + ttl * 1000,
-  grant, time, grant, time, CREW_LIMITS.workers).run();
+    AND (SELECT COUNT(*) FROM crew_workers WHERE grant_id = ?) < ?
+    AND (SELECT COUNT(*) FROM crew_workers) < ?`, workerId, grant, name, role, hash, time, time + ttl * 1000,
+  grant, time, grant, time, CREW_LIMITS.workers, grant, CREW_LIMITS.storedWorkers, CREW_LIMITS.globalStoredWorkers).run();
   if (!result.meta.changes) refuse('worker_admission_refused');
   return { worker_id: workerId, worker_token: token, name, role, expires_at: iso(time + ttl * 1000),
     identity_note: 'This worker is a routing identity under the connected account; it is not a new Capy account.' };
