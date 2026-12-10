@@ -167,6 +167,12 @@ Approving grants that connection ordinary Capy writes as well as reads, with the
 
 `BRIDGE_IDENTITIES_JSON`, `DOT_ROUTING_ENABLED`, `OWNERSHIP_ENABLED`, `CONTINUITY_ENABLED`, `CONTINUITY_V2_WRITES_ENABLED`, `CREW_CONNECTION_DELEGATION_ENABLED` and `WORKSPACE_AGENTS_JSON` switch on features that are not part of v0.1. Leave them unset.
 
+## Code reviews
+
+The bridge does not start Capy code reviews. Start a review in Capy itself, from the pull request. The bridge can read a pull request's existing review rounds, and triage findings if you switch that on with `CAPY_OPTIONAL_WRITES`.
+
+A review can use your plan's review allowance or credits, so each one should be approved by you for that exact pull request and commit when it runs. A Worker setting is not that approval, and an MCP client's own confirmation prompt is the client's choice, which the bridge cannot require.
+
 ## Claude and other MCP clients
 
 Sign-in is accepted only from client apps whose redirect address the Worker recognises. As shipped, only ChatGPT may sign in. To admit Claude (`claude.ai`) as well, uncomment the `OAUTH_CLIENTS` line in your `wrangler.jsonc` so it reads `"OAUTH_CLIENTS": "chatgpt,claude"`, add the comma the line before it then needs, and deploy again. A Worker with no `OAUTH_CLIENTS` setting admits ChatGPT alone, so upgrading an existing install changes nothing until you add the setting. ChatGPT and, since 10 December 2026, Claude have been used with the author's own deployment of an earlier build of this code. Claude sign-in was also verified on a v0.1.0 test deployment; a Capy read was not tested. See [Verification](docs/VERIFICATION.md).

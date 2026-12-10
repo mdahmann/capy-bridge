@@ -14,4 +14,4 @@ Historical v0.1.0 package tests and earlier private deployments are separate evi
 
 The Cloudflare and Claude package test was performed on December 10, 2026, with v0.1.0's single-step approval flow, not the later two-step approval page. The test infrastructure was removed. Do not treat that test as verification of a later build or full production installation.
 
-See [compatibility](COMPATIBILITY.md), [installation](../INSTALL.md) and [releases](https://github.com/mdahmann/coyote-bridge-capy/releases). Report exact revisions, environments and scope for future checks without disclosing private data.
+See [compatibility](COMPATIBILITY.md), [installation](../INSTALL.md) and [releases](https://github.com/withcoyote/capy-mcp-bridge/releases). Report exact revisions, environments and scope for future checks without disclosing private data.

@@ -1,6 +1,6 @@
 # Bridge / Capy
 
-**001 · Coyote Bridge** · [Bridge / Devin](https://github.com/mdahmann/coyote-bridge-devin)
+**001 · Coyote Bridge** · [Bridge / Devin](https://github.com/withcoyote/devin-mcp-bridge)
 
 Connect ChatGPT and compatible AI assistants to your Capy projects, issues and captains. A self-hosted MCP connector for shared context, delegation and review.
 
