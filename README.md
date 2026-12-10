@@ -1,8 +1,10 @@
-# Capy Bridge
+# Bridge / Capy
 
-Work with your Capy captains from ChatGPT, without the tab switching.
+Coyote Bridge for Capy: work with your Capy captains from ChatGPT, without the tab switching.
 
 **Independent community project, not affiliated with or endorsed by Capy.**
+
+![Your assistant asks through a bridge you host; the bridge checks the request and Capy does the work](docs/images/overview.svg)
 
 I built this because I was planning work in ChatGPT and constantly switching over to Capy to send briefs, check on my agents, and find out what had shipped. I wanted to do that from the same conversation.
 

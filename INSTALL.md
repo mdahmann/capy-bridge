@@ -1,4 +1,4 @@
-# Installing Capy Bridge
+# Installing Coyote Bridge for Capy
 
 Nothing here creates or changes anything by itself. Every step is one you take on purpose.
 
@@ -45,7 +45,7 @@ This step is required: every later Wrangler command reads `wrangler.jsonc`. It i
 
 ```sh
 npx wrangler@4.172.1 deploy --dry-run --outdir .wrangler/dry-run
-npx wrangler@4.172.1 d1 execute capy-bridge-example --local --file=schema.sql
+npx wrangler@4.172.1 d1 execute coyote-bridge-capy-example --local --file=schema.sql
 ```
 
 The first command bundles the Worker without contacting Cloudflare. The second creates the whole schema in a local database under `.wrangler/`, using the example database name still in your `wrangler.jsonc`. Both outputs are ignored by git.
@@ -64,7 +64,7 @@ Keep the key in an environment variable for this one command; do not paste it in
 
 ```sh
 npx wrangler@4.172.1 login
-npx wrangler@4.172.1 d1 create capy-bridge
+npx wrangler@4.172.1 d1 create coyote-bridge-capy
 ```
 
 If you have more than one Cloudflare account, Wrangler asks which to use; pick the same one every time. After creating the database, Wrangler offers to add it to your configuration file. **Answer no.** The snippet it prints uses a binding name made from the database name, and this Worker needs the binding to stay `DB`, as it is in the example.
@@ -72,7 +72,7 @@ If you have more than one Cloudflare account, Wrangler asks which to use; pick t
 Copy only the `database_id` it prints into `wrangler.jsonc`, with your own names for the Worker and database. Then create the schema:
 
 ```sh
-npx wrangler@4.172.1 d1 execute capy-bridge --remote --file=schema.sql
+npx wrangler@4.172.1 d1 execute coyote-bridge-capy --remote --file=schema.sql
 ```
 
 `schema.sql` is the whole schema for a new install. The other `.sql` files and `migrations/` are for databases made by earlier builds and for features that are off; do not apply them.

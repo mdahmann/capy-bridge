@@ -6,7 +6,7 @@ This guide is for people who already run Capy captains and do their thinking and
 
 Everything here happens when you ask: the assistant reads or writes on request. Nothing runs in the background or wakes an ordinary chat.
 
-The examples are illustrations written by hand. They are not recordings of a live session; see Limits below for what has been verified.
+The examples are illustrations written by hand, and the image is a diagram, not a screenshot. They are not recordings of a live session; see Limits below for what has been verified.
 
 ## 1. Review a captain's recent work
 
@@ -57,6 +57,8 @@ That thinking happens in ChatGPT on your ChatGPT plan. Writing back to Capy or s
 
 ## 3. Hand off a plan without switching tabs (optional write)
 
+![Shape the plan, see the draft brief, say okay, it is sent once, the captain works it in Capy](images/handoff.svg)
+
 If you decide to hand a plan over after shaping it in ChatGPT, ask for the draft first:
 
 > Send this plan to my captain as a brief. Show me the draft first and wait for my okay before sending.
@@ -70,6 +72,14 @@ When you come back later in the same conversation:
 > Has the work I handed off this morning been picked up, and is anything waiting on me?
 
 For a compact status check across handed-off items, use [skills/capy-progress-review/SKILL.md](../skills/capy-progress-review/SKILL.md).
+
+## 5. Review from Claude (optional)
+
+If you have switched Claude on in your configuration, it signs in to the same bridge and gets the same Capy tools, apart from the two that add or remove a thread watch. Claude is a tools-only client: it reads and writes when you ask, with no wake-ups.
+
+> Review my Capy issues. What actually needs me this week?
+
+Claude's sign-in has been checked on a test deployment of v0.1.0; a Capy read through it has not. See Limits.
 
 ## Limits
 

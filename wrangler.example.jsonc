@@ -1,10 +1,10 @@
 // Example only. Every value here is fake. Not deployed with Wrangler; see INSTALL.md.
 {
-  "name": "capy-bridge-example",
+  "name": "coyote-bridge-capy-example",
   "main": "dist/worker.js",
   "compatibility_date": "2026-11-01",
   "d1_databases": [
-    { "binding": "DB", "database_name": "capy-bridge-example", "database_id": "00000000-0000-0000-0000-000000000000" }
+    { "binding": "DB", "database_name": "coyote-bridge-capy-example", "database_id": "00000000-0000-0000-0000-000000000000" }
   ],
   "vars": {
     // Lowercase, at most 32 characters. Choose once and never rename on a running install.
