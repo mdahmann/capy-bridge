@@ -2,7 +2,7 @@
 
 Nothing here creates or changes anything by itself. Every step is one you take on purpose.
 
-**What is verified.** Steps 1 to 3 run on your own machine and are verified for this release, including the optional Wrangler dry run and local D1 database. Steps 5, 7 and 8 were run on a live Cloudflare account with Wrangler 4.172.1, on a `workers.dev` address: the database, schema, secrets and deploy worked as written, `/health` answered ok, the sign-in page showed its notice, and `/approve` refused a request with no Access token. Step 6 was run as far as creating the Access application and its policy in the dashboard; with its settings in place `/approve` redirected to the Access login and `/health` stayed ok. Step 4, the owner's sign-in through Access, and everything under Connecting ChatGPT are **not yet verified on a live account**: no owner signed in, no connection was approved and no tool call reached Capy. Check each step against what you see; Cloudflare's dashboard changes.
+**What is verified.** Steps 1 to 3 run on your own machine and are verified for this release, including the optional Wrangler dry run and local D1 database. Steps 5, 7 and 8 were run on a live Cloudflare account with Wrangler 4.172.1, on a `workers.dev` address: the database, schema, secrets and deploy worked as written, `/health` answered ok, the sign-in page showed its notice, and `/approve` refused a request with no Access token. Step 6 was run as far as creating the Access application and its policy in the dashboard; with its settings in place `/approve` redirected to the Access login and `/health` stayed ok. On a test deployment of v0.1.0, with Claude switched on, the owner then signed in through Access, approved a pairing code and tokens were issued; that used the single-step approval page of v0.1.0, before the two-step page described below. Step 4, a tool call that reaches Capy, and everything under Connecting ChatGPT are **not yet verified on a live account**: the test deployment had no Capy key. Check each step against what you see; Cloudflare's dashboard changes.
 
 ## 1. Get the tools
 
@@ -79,7 +79,7 @@ npx wrangler@4.172.1 d1 execute capy-bridge --remote --file=schema.sql
 
 ## 6. Protect the approval page
 
-Creating the application below was run on a live account. Signing in through it as the owner is **not yet verified on a live account**.
+Creating the application below was run on a live account. Signing in through it as the owner was done once, on a test deployment of v0.1.0 with Claude as the client.
 
 In the Cloudflare dashboard, open **Zero Trust**, then **Access controls**, then **Applications**. (Older dashboards show this as Zero Trust, Access, Applications.)
 
