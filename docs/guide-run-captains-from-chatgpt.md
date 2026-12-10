@@ -6,7 +6,7 @@ This guide is for people who already run Capy captains and do their thinking and
 
 Everything here happens when you ask: the assistant reads or writes on request. Nothing runs in the background or wakes an ordinary chat.
 
-The examples are illustrations written by hand. They are not recordings of a live session; see Limits below for what has been verified.
+The examples and images are illustrations made by hand: the app interfaces in the images are recreated, and the names and numbers in them are made up. They are not recordings of a live session; see Limits below for what has been verified.
 
 ## 1. Review a captain's recent work
 
@@ -57,11 +57,17 @@ That thinking happens in ChatGPT on your ChatGPT plan. Writing back to Capy or s
 
 ## 3. Hand off a plan without switching tabs (optional write)
 
+![ChatGPT drafts a brief for a Capy captain and waits for an okay before sending it](images/chatgpt.png)
+
 If you decide to hand a plan over after shaping it in ChatGPT, ask for the draft first:
 
 > Send this plan to my captain as a brief. Show me the draft first and wait for my okay before sending.
 
 For a repeatable handoff (one brief, sent once, with a receipt), use [skills/capy-work-handoff/SKILL.md](../skills/capy-work-handoff/SKILL.md).
+
+Once the brief is sent, the captain works it in Capy:
+
+![A Capy captain works the brief: two threads, an issue that needs you, and a pull request](images/capy.png)
 
 ## 4. Check what is waiting on you
 
@@ -70,6 +76,14 @@ When you come back later in the same conversation:
 > Has the work I handed off this morning been picked up, and is anything waiting on me?
 
 For a compact status check across handed-off items, use [skills/capy-progress-review/SKILL.md](../skills/capy-progress-review/SKILL.md).
+
+## 5. Review from Claude (optional)
+
+If you have switched Claude on in your configuration, it reads the same projects, issues and threads through the same connector. Claude is a tools-only client: it reads and writes when you ask, with no wake-ups.
+
+> Review my Capy issues. What actually needs me this week?
+
+![Claude reviews Capy issues through the bridge and lists what needs you](images/claude.png)
 
 ## Limits
 

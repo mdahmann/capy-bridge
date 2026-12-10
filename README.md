@@ -4,6 +4,10 @@ Work with your Capy captains from ChatGPT, without the tab switching.
 
 **Independent community project, not affiliated with or endorsed by Capy.**
 
+![Plan with your dot in ChatGPT, build in Capy, review with Claude](docs/images/overview.png)
+
+<sub>Illustration: the app interfaces are recreated for this image, and the issues, pull requests and numbers in it are made up.</sub>
+
 I built this because I was planning work in ChatGPT and constantly switching over to Capy to send briefs, check on my agents, and find out what had shipped. I wanted to do that from the same conversation.
 
 If you already run Capy captains and do your planning in ChatGPT, this self-hosted MCP connector brings them into that conversation. Sometimes I ask ChatGPT to research a question or give a second opinion on a thread before deciding whether to start a Capy run; that reasoning runs on my ChatGPT plan, and starting Capy work is optional and costs whatever that work costs.
