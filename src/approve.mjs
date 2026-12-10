@@ -2,7 +2,7 @@
 // a request is the owner's only if it carries a token signed by the account's Access keys, issued for this
 // application, unexpired, and for the owner's email. Without the three Access bindings it refuses everyone.
 import { boundedText, unb64 } from './crypto.mjs';
-import { page, privacyNotice } from './oauth.mjs';
+import { clientProfile, page, privacyNotice } from './oauth.mjs';
 import { allIdentityEnvironments, approveIdentity, identityId, resolveProfile } from './identities.mjs';
 
 const KEYS_MS = 10 * 60_000, REFETCH_MS = 60_000, SKEW_MS = 60_000;
@@ -70,7 +70,7 @@ function approvalForm(env) {
   const choices = profiles.map(profile => '<option value="' + escape(identityId(profile)) + '">' + escape(profile.BRIDGE_PROFILE_NAME) +
     ' — ' + (profile.CAPY_PROJECT_IDS === '*' ? 'all projects available to this account' : profile.CAPY_PROJECT_IDS.length + ' approved projects') + '</option>').join('');
   return '<form method="post" action="/approve"><label>Pairing code <input name="code" autocomplete="off" autofocus required></label> ' +
-    '<label>Connection profile <select name="identity_id" required><option value="" selected disabled>Choose a profile</option>' + choices + '</select></label> <button>Approve</button></form>';
+    '<label>Connection profile <select name="identity_id" required><option value="" selected disabled>Choose a profile</option>' + choices + '</select></label> <button>Review the sign-in</button></form>';
 }
 // A page with the form on it. Under the no-referrer policy the other pages carry, a browser posts a form with
 // the word null as its Origin, and the check below would refuse the page's own form. same-origin makes the
@@ -82,9 +82,42 @@ function form(env, title, lines, status = 200) {
 }
 const refused = () => page('Not available', ['This page is only for the owner of this bridge, signed in through Cloudflare Access.'], null, 403);
 
+const CLIENT_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude', other: 'an app listed in OAUTH_REDIRECT_URIS' };
+const pending = (env, code, now) => env.DB.prepare('SELECT id, client_id, redirect_uri, created_at FROM oauth_requests ' +
+  'WHERE pairing_code = ? AND approved = 0 AND code_hash IS NULL AND expires_at > ?').bind(code, now).first();
+
+// The pairing code alone tells the owner nothing about who started the sign-in, and anyone can start one.
+// So the first post only shows the stored request; nothing is approved until the owner confirms that request.
+async function review(env, row, code, id, profile, now) {
+  const others = (await env.DB.prepare('SELECT count(*) AS n FROM oauth_requests WHERE approved = 0 AND code_hash IS NULL AND expires_at > ? AND id != ?')
+    .bind(now, row.id).first())?.n ?? 0;
+  const app = CLIENT_NAMES[clientProfile([row.redirect_uri], env)] ?? 'an app this bridge no longer admits';
+  const connector = /^https:\/\/chatgpt\.com\/connector\/oauth\/([A-Za-z0-9_-]+)$/.exec(row.redirect_uri)?.[1];
+  const minutes = Math.max(0, Math.floor((now - row.created_at) / 60_000));
+  const hidden = (name, value) => '<input type="hidden" name="' + name + '" value="' + escape(value) + '">';
+  const response = page('Check this sign-in before you approve it', [
+    '<strong>Warning:</strong> if someone else sent you this code or asked you to approve it, do not approve it. That is how a stranger ' +
+      'gets a connection that uses your Capy account. Approve only a sign-in you started yourself, from an app and address you recognise.',
+    'Pairing code: <strong>' + escape(code.slice(0, 4) + '-' + code.slice(4)) + '</strong>',
+    'Client app: <strong>' + escape(app) + '</strong>',
+    'Callback address the approval is sent to: <strong>' + escape(row.redirect_uri) + '</strong>' +
+      (connector ? '<br>ChatGPT connector id: <strong>' + escape(connector) + '</strong>. Check that it is the connector you created.' : ''),
+    'Client id: <strong>' + escape(row.client_id) + '</strong>',
+    'Sign-in started: <strong>' + escape(new Date(row.created_at).toISOString()) + '</strong> (' + (minutes ? minutes + ' min ago' : 'less than a minute ago') + ')',
+    'Connection profile: <strong>' + escape(profile.name) + '</strong>',
+    others ? '<strong>' + others + ' other sign-in' + (others === 1 ? ' is' : 's are') + ' also waiting.</strong> If you started only one, someone else started the others.'
+      : 'No other sign-in is waiting.',
+    privacyNotice(env),
+    '<form method="post" action="/approve">' + hidden('code', code) + hidden('identity_id', id) + hidden('confirm', row.id) +
+      '<button>Approve this sign-in</button></form> <a href="/approve">Cancel</a>',
+  ]);
+  response.headers.set('Referrer-Policy', 'same-origin');
+  return response;
+}
+
 export async function approve(request, env, now = Date.now()) {
   if (!await isOwner(request, env, now)) return refused();
-  if (request.method === 'GET') return form(env, 'Approve a connection', ['Enter the pairing code shown in the app you are connecting from, then choose the Capy account this connection may use. Approve only a connection you started yourself.']);
+  if (request.method === 'GET') return form(env, 'Approve a connection', ['Enter the pairing code shown in the app you are connecting from, then choose the Capy account this connection may use. The next page shows the app and address behind the code before anything is approved. Approve only a connection you started yourself.']);
   // A form posted from another site would carry the owner's login with it, so only this page's own form counts.
   if (request.headers.get('Origin') !== new URL(request.url).origin) { console.log(JSON.stringify({ event: 'approval', refused: 'origin' })); return refused(); }
   const body = await boundedText(request, 2048);
@@ -96,8 +129,12 @@ export async function approve(request, env, now = Date.now()) {
   const id = fields.get('identity_id') ?? (env.BRIDGE_IDENTITIES_JSON === undefined ? 'legacy' : '');
   const profile = fields.getAll('identity_id').length <= 1 && resolveProfile(env, id);
   if (!profile) return form(env, 'Connection profile unavailable', ['Choose a configured, enabled connection profile.'], 400);
+  const missing = () => form(env, 'No connection is waiting with that code', ['Check the code in the app window. A code stops working after ten minutes.']);
+  const row = code.length === 8 && await pending(env, code, now);
+  if (!row) return missing();
+  // A confirmation counts only for the very request the owner was shown.
+  if (fields.getAll('confirm').length !== 1 || fields.get('confirm') !== row.id) return review(env, row, code, id, profile, now);
   const approved = await approveIdentity(env, code, id, now);
   console.log(JSON.stringify({ event: 'approval', approved }));
-  return approved ? page('Approved', ['This connection uses ' + escape(profile.name) + '. The app window continues by itself within a few seconds.'])
-    : form(env, 'No connection is waiting with that code', ['Check the code in the app window. A code stops working after ten minutes.']);
+  return approved ? page('Approved', ['This connection uses ' + escape(profile.name) + '. The app window continues by itself within a few seconds.']) : missing();
 }

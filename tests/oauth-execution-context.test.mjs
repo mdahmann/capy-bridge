@@ -48,8 +48,13 @@ test('OAuth registration, approval, code exchange and refresh work through the r
   const ownerHeaders = { 'Cf-Access-Jwt-Assertion': jwt, Origin: ORIGIN };
   assert.equal((await request('/approve', { headers: ownerHeaders })).status, 200);
   const pairing = /<strong>([A-Z2-9]{4})-([A-Z2-9]{4})<\/strong>/.exec(html).slice(1).join('');
-  const approval = await request('/approve', { method: 'POST', headers: ownerHeaders,
+  const review = await request('/approve', { method: 'POST', headers: ownerHeaders,
     body: new URLSearchParams({ code: pairing }) });
+  assert.equal(review.status, 200);
+  assert.equal(env.DB.raw.prepare('SELECT approved FROM oauth_requests WHERE id=?').get(requestId).approved, 0);
+  const confirm = /name="confirm" value="([^"]+)"/.exec(await review.text())[1];
+  const approval = await request('/approve', { method: 'POST', headers: ownerHeaders,
+    body: new URLSearchParams({ code: pairing, confirm }) });
   assert.equal(approval.status, 200);
   assert.equal(env.DB.raw.prepare('SELECT approved FROM oauth_requests WHERE id=?').get(requestId).approved, 1);
   const redirected = await request('/authorize/continue?request=' + requestId, { headers: { Cookie: cookie } });
