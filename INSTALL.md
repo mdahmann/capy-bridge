@@ -172,10 +172,12 @@ Approving grants that connection ordinary Capy writes as well as reads, with the
 `capy_review_start` asks Capy to review one GitHub pull request. It is off unless you add it to `CAPY_OPTIONAL_WRITES`.
 
 - **Cost.** A review can use your Capy plan's review allowance or credits. The bridge cannot see what a review costs and sets no budget. Check your Capy plan before you switch this on.
-- **Only when asked.** Nothing in the bridge starts a review by itself. The assistant must call the tool, and the tool is marked as a consequential write so a client that confirms such calls will ask you first.
-- **One pull request, one commit.** The call names the repository, the pull request number and the full head commit. Capy decides whether that pull request can be reviewed (for example open, not a draft, at that commit, reachable with your key), and its refusal is passed back as it came.
-- **No second round for the same commit.** The bridge first reads the pull request's review state. If a pending, running or completed round exists for that commit, it returns that round and starts nothing. Capy's option to refresh a finished round is never sent, and neither is a model choice; the tier can be `low` or `medium` only.
-- **Retries.** Each call carries a key you choose. If an answer is lost, repeat the call with the same key.
+- **Nothing automatic.** No schedule or event in the bridge starts a review. A review starts only when a connected assistant calls the tool.
+- **No built-in confirmation.** Once you switch the tool on, the bridge performs every valid call. The tool is marked as a consequential write, and some MCP clients ask you before running such a tool, but that is the client's choice and the bridge cannot require it. Whether ChatGPT or Claude asks has not been tested with this tool. If you need a guaranteed prompt before each review, leave the tool off.
+- **One pull request, one commit.** The call names the repository, the pull request number and the full head commit, so a pull request that moved since you looked is not reviewed by surprise.
+- **Capy decides.** The bridge has no access to GitHub. Whether the pull request can be reviewed (open, not a draft, at that commit, reachable with your key) and whether a round already exists for it are Capy's decisions. The bridge sends one start request and passes back Capy's answer or refusal; the answer says `started` or `adopted`. The bridge does not match earlier rounds by itself, because a round at the same commit can belong to a different base branch.
+- **Never sent.** Capy's option to refresh a finished round is never sent, and neither is a model choice; the tier can be `low` or `medium` only.
+- **Retries.** Each call carries a key you choose. If an answer is lost, repeat the call with the same key and the same commit. How Capy treats a repeated key is described by Capy and has not been tested here.
 - **Not for limited profiles.** A profile limited to named projects does not get this tool, because a repository names no project the bridge could check.
 
 This tool is tested against a stand-in for Capy only. It has not been run against Capy itself, so no review has been started through it.

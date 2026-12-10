@@ -569,19 +569,16 @@ test('the log names the tool and how it went, and nothing that was sent or retur
 
 const HEAD = 'a'.repeat(40), REVIEW = { repo: 'owner/repo', prNumber: 42, headSha: HEAD, idempotencyKey: 'review-1' };
 const STARTED = { reviewId: 'review_1', requestId: 'req_1', threadId: 'jam_review', headSha: HEAD, adopted: false };
-const round = (status, headSha = HEAD, requestId = 'req_old') => ({ requestId, status, headSha, tier: 'low', trigger: 'manual' });
-const state = rounds => ({ threadId: 'jam_review', reviewedHeadSha: null, currentRequestId: null, rounds, findings: [] });
-// Capy answers the read of the pull request's reviews with `known` and the start with `start`.
-async function reviewer(t, known, start = () => Response.json(STARTED)) {
+// A bridge with the tool switched on, whose stand-in Capy answers the start request with `start`.
+async function reviewer(t, start = () => Response.json(STARTED)) {
   const w = await bridge(t, 'tundra', { CAPY_OPTIONAL_WRITES: 'capy_review_start' });
-  w.answer = request => request.method === 'GET' ? Response.json(known) : start(request);
-  w.requests = () => w.sent.map(({ method, path, search, body }) => method === 'GET' ? [method, path + search] : [method, path, body]);
+  w.answer = start;
+  w.requests = () => w.sent.map(({ method, path, body }) => [method, path, body]);
   return w;
 }
-const READ = ['GET', '/api/v1/reviews/pulls?repo=owner%2Frepo&prNumber=42'];
 
-test('a review starts once at the named head, with only the fields the bridge allows', async t => {
-  const w = await reviewer(t, null);
+test('a review is one start request at the named head, with only the fields the bridge allows', async t => {
+  const w = await reviewer(t);
   const tool = (await w.listed()).find(x => x.name === 'capy_review_start');
   assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['headSha', 'idempotencyKey', 'prNumber', 'repo', 'tier']);
   assert.deepEqual(tool.inputSchema.required.sort(), ['headSha', 'idempotencyKey', 'prNumber', 'repo']);
@@ -590,12 +587,12 @@ test('a review starts once at the named head, with only the fields the bridge al
   assert.match(tool.description, /allowance or credits/);
   assert.deepEqual((await w.tool('capy_review_start', { ...REVIEW, tier: 'low' })).result.structuredContent,
     { status: 'started', started: true, reviewId: 'review_1', requestId: 'req_1', threadId: 'jam_review', headSha: HEAD });
-  assert.deepEqual(w.requests(), [READ, ['POST', '/api/v1/reviews', { ...REVIEW, tier: 'low' }]]);
+  assert.deepEqual(w.requests(), [['POST', '/api/v1/reviews', { ...REVIEW, tier: 'low' }]], 'no other request is made, and no refresh is sent');
 });
 
 test('a review is refused before any request when it asks for more than one plain round', async t => {
-  const w = await reviewer(t, null);
-  for (const extra of [{ forceRefresh: true }, { model: 'm' }, { effort: 'max' }, { shadow: true }, { sourceThreadId: 'jam_1' }, { projectId: 'project_1' }, { memorySelection: 'select' }]) {
+  const w = await reviewer(t);
+  for (const extra of [{ forceRefresh: true }, { forceRefresh: false }, { model: 'm' }, { effort: 'max' }, { shadow: true }, { sourceThreadId: 'jam_1' }, { projectId: 'project_1' }, { memorySelection: 'select' }]) {
     assert.equal((await w.direct('capy_review_start', { ...REVIEW, ...extra })).structuredContent.error.code, 'field_not_permitted', JSON.stringify(extra));
     assert.ok(error(await w.tool('capy_review_start', { ...REVIEW, ...extra })), JSON.stringify(extra));
   }
@@ -607,32 +604,21 @@ test('a review is refused before any request when it asks for more than one plai
   assert.equal(w.sent.length, 0);
 });
 
-test('a round that already exists for that head is returned and nothing is started', async t => {
-  for (const status of ['pending', 'running', 'completed']) {
-    const w = await reviewer(t, state([round('completed', 'b'.repeat(40), 'req_other_head'), round(status)]));
-    assert.deepEqual((await w.tool('capy_review_start', REVIEW)).result.structuredContent,
-      { status: 'reused', started: false, requestId: 'req_old', headSha: HEAD, roundStatus: status, threadId: 'jam_review' });
-    assert.deepEqual((await w.tool('capy_review_start', { ...REVIEW, idempotencyKey: 'review-2' })).result.structuredContent.started, false, 'a second ask with a new key starts nothing either');
-    assert.deepEqual(w.requests(), [READ, READ], status);
-  }
+test('whether a round is reused is Capy\'s answer: the bridge never reads review state to decide it', async t => {
+  const w = await reviewer(t, () => Response.json({ ...STARTED, requestId: 'req_existing', adopted: true }));
+  assert.deepEqual((await w.tool('capy_review_start', REVIEW)).result.structuredContent,
+    { status: 'adopted', started: false, reviewId: 'review_1', requestId: 'req_existing', threadId: 'jam_review', headSha: HEAD });
+  assert.deepEqual(w.requests(), [['POST', '/api/v1/reviews', REVIEW]]);
+  assert.equal(w.sent.some(request => request.method === 'GET'), false, 'a round with the same head may belong to another base, so none is matched here');
 });
 
-test('a failed, stale or other-head round does not stand in: one start is sent, and what Capy adopts is reported as reused', async t => {
-  for (const rounds of [[round('failed')], [round('stale')], [round('completed', 'b'.repeat(40))], []]) {
-    const w = await reviewer(t, state(rounds), () => Response.json({ ...STARTED, adopted: true }));
-    assert.deepEqual((await w.tool('capy_review_start', REVIEW)).result.structuredContent,
-      { status: 'reused', started: false, reviewId: 'review_1', requestId: 'req_1', threadId: 'jam_review', headSha: HEAD });
-    assert.deepEqual(w.requests(), [READ, ['POST', '/api/v1/reviews', REVIEW]]);
-  }
-});
-
-test('a retry of the same request carries the same key and no refresh, so Capy can answer it with the same round', async t => {
-  const w = await reviewer(t, null, () => new Response('{}', { status: 503 }));
+test('a retry after a lost answer repeats the same request with the same key, and each call is one request', async t => {
+  const w = await reviewer(t, () => new Response('{}', { status: 503 }));
   assert.deepEqual(error(await w.tool('capy_review_start', REVIEW)), { code: 'upstream_http_error', status: 503, writeMayHaveSucceeded: true });
-  w.answer = request => request.method === 'GET' ? Response.json(state([round('pending', HEAD, 'req_1')])) : Response.json(STARTED);
-  assert.equal((await w.tool('capy_review_start', REVIEW)).result.structuredContent.requestId, 'req_1');
-  const posts = w.sent.filter(request => request.method === 'POST');
-  assert.deepEqual(posts.map(request => request.body), [REVIEW], 'the round found on the retry is returned without a second start');
+  assert.equal(w.sent.length, 1, 'the bridge does not retry by itself');
+  w.answer = () => Response.json({ ...STARTED, adopted: true });
+  assert.equal((await w.tool('capy_review_start', REVIEW)).result.structuredContent.status, 'adopted');
+  assert.deepEqual(w.requests(), [['POST', '/api/v1/reviews', REVIEW], ['POST', '/api/v1/reviews', REVIEW]]);
 });
 
 test('refusals come back as Capy gave them, with a reason only when it is a short code, and nothing is retried', async t => {
@@ -645,24 +631,17 @@ test('refusals come back as Capy gave them, with a reason only when it is a shor
     [refused(429, { _tag: 'capy/RateLimited', retryAfterSeconds: 30 }), { code: 'upstream_http_error', status: 429, tag: 'capy/RateLimited', retryAfterSeconds: 30 }],
     [refused(500, { secret: 'x' }), { code: 'upstream_http_error', status: 500, writeMayHaveSucceeded: true }],
   ]) {
-    const w = await reviewer(t, null, start);
+    const w = await reviewer(t, start);
     assert.deepEqual(error(await w.tool('capy_review_start', REVIEW)), expected);
-    assert.equal(w.sent.filter(request => request.method === 'POST').length, 1);
+    assert.equal(w.sent.length, 1);
   }
-  const blind = await reviewer(t, null);
-  blind.answer = () => Response.json({ _tag: 'capy/Forbidden' }, { status: 403 });
-  assert.deepEqual(error(await blind.tool('capy_review_start', REVIEW)), { code: 'upstream_http_error', status: 403, tag: 'capy/Forbidden' });
-  assert.deepEqual(blind.requests(), [READ], 'a refused read of the pull request starts nothing');
 });
 
 test('an answer that is not the review asked for is not reported as a start', async t => {
   for (const answer of [{ ok: true }, { ...STARTED, headSha: 'b'.repeat(40) }, { ...STARTED, reviewId: '../x' }, { ...STARTED, adopted: 'yes' }, { ...STARTED, requestId: undefined }]) {
-    const w = await reviewer(t, null, () => Response.json(answer));
+    const w = await reviewer(t, () => Response.json(answer));
     assert.deepEqual(error(await w.tool('capy_review_start', REVIEW)), { code: 'unverifiable_answer', writeMayHaveSucceeded: true }, JSON.stringify(answer));
   }
-  const odd = await reviewer(t, { threadId: 'jam_review' });
-  assert.deepEqual(error(await odd.tool('capy_review_start', REVIEW)), { code: 'unverifiable_answer' });
-  assert.equal(odd.sent.filter(request => request.method === 'POST').length, 0, 'an unreadable review state starts nothing');
 });
 
 test('starting a review is off unless the Worker names it, and is not offered to a project-limited profile', async t => {

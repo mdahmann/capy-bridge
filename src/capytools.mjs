@@ -55,7 +55,7 @@ const PR_NUMBER = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGE
 // A review is tied to one full commit id, so a pull request that moved since the user looked is not reviewed by
 // surprise. The highest tier is not offered.
 const HEAD_SHA = { type: 'string', pattern: '^[0-9a-f]{40}$' }, REVIEW_TIERS = ['low', 'medium'];
-const LIVE_ROUNDS = ['pending', 'running', 'completed'], REFUSAL_REASON = /^[a-z][a-z0-9_]{0,63}$/;
+const REFUSAL_REASON = /^[a-z][a-z0-9_]{0,63}$/;
 // Explicit updates to two existing reads, reviewed against Capy's 2026-12-06 public schema.
 // These retain the pinned operation IDs, paths, and permissions. Omitting limit keeps the
 // existing no-query request and Capy's default page size; an explicit limit is bounded to 50.
@@ -130,7 +130,7 @@ const CURRENT_OPERATIONS = [
       updates: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', additionalProperties: false, required: ['findingId', 'status'],
         properties: { findingId: ID_INPUT, status: { type: 'string', enum: ['open', 'resolved', 'irrelevant'] }, reason: { type: 'string', maxLength: 2000 } } } } } } },
   { operation_id: 'reviews.start', name: 'capy_review_start', method: 'POST', path: '/api/v1/reviews', category: 'write',
-    description: 'Start one Capy code review of a GitHub pull request at the head commit you name, or return the round that already exists for that commit. ' +
+    description: 'Ask Capy to review one GitHub pull request at the head commit you name. Capy decides whether it can be reviewed and whether to adopt a round it already has. ' +
       'A review can use the Capy plan\'s review allowance or credits, so call it only when the user asked for this review. Never refreshes a finished round',
     parameters: [], run: startReview,
     body: { required: ['repo', 'prNumber', 'headSha', 'idempotencyKey'], properties: { repo: REPO, prNumber: PR_NUMBER, headSha: HEAD_SHA,
@@ -265,10 +265,11 @@ async function call(env, op, schema, input) {
   return selected === null ? failure('unverifiable_answer', op.method === 'GET' ? {} : { writeMayHaveSucceeded: true }) : result(selected);
 }
 
-// Starts one review, or answers with the round Capy already has for that commit. It first reads the pull
-// request's review state, so a repeat of the same request finds the round and starts nothing. Capy decides whether
-// the pull request can be reviewed (open, not a draft, this head, this key's access) and its refusal is passed on.
-// Capy's own options to refresh a finished round, pick a model or record a source thread are never sent.
+// Starts one review through Capy's own start request, which is the only place that knows whether the pull
+// request can be reviewed (open, not a draft, this head, this base, this key's access) and whether a round for it
+// already exists. The bridge does not judge either from what it can read: a round with the same head may belong
+// to another base. It sends the named head and the caller's key, never a refresh, and reports whether Capy
+// started a round or adopted one it had. Capy's options to pick a model or record a source thread are never sent.
 async function startReview(env, schema, input) {
   if (!offered(env, 'capy_review_start')) return failure('tool_not_enabled');
   if (!env.CAPY_API_KEY) return failure('bridge_has_no_capy_key');
@@ -277,20 +278,12 @@ async function startReview(env, schema, input) {
   if (typeof repo !== 'string' || repo.length > REPO.maxLength || !new RegExp(REPO.pattern).test(repo) || !Number.isSafeInteger(prNumber) || prNumber < 1
     || typeof headSha !== 'string' || !new RegExp(HEAD_SHA.pattern).test(headSha) || typeof idempotencyKey !== 'string' || !idempotencyKey || idempotencyKey.length > 191
     || (tier !== undefined && !REVIEW_TIERS.includes(tier))) return failure('invalid_arguments');
-  const known = await send(env, 'GET', '/api/v1/reviews/pulls?' + new URLSearchParams({ repo, prNumber: String(prNumber) }));
-  if (known.failed) return known.failed;
-  if (known.data !== null) {
-    if (!Array.isArray(known.data?.rounds)) return failure('unverifiable_answer');
-    const round = known.data.rounds.find(r => r?.headSha === headSha && LIVE_ROUNDS.includes(r.status) && typeof r.requestId === 'string' && RESOURCE_ID.test(r.requestId));
-    if (round) return result({ status: 'reused', started: false, requestId: round.requestId, headSha, roundStatus: round.status,
-      ...(typeof known.data.threadId === 'string' && RESOURCE_ID.test(known.data.threadId) ? { threadId: known.data.threadId } : {}) });
-  }
   const answer = await send(env, 'POST', '/api/v1/reviews', { repo, prNumber, headSha, idempotencyKey, ...(tier ? { tier } : {}) });
   if (answer.failed) return answer.failed;
   const { reviewId, requestId, threadId, adopted } = answer.data ?? {};
   if (![reviewId, requestId, threadId].every(id => typeof id === 'string' && RESOURCE_ID.test(id)) || answer.data.headSha !== headSha || typeof adopted !== 'boolean')
     return failure('unverifiable_answer', { writeMayHaveSucceeded: true });
-  return result({ status: adopted ? 'reused' : 'started', started: !adopted, reviewId, requestId, threadId, headSha });
+  return result({ status: adopted ? 'adopted' : 'started', started: !adopted, reviewId, requestId, threadId, headSha });
 }
 
 // Uploads one file whose content came in the tool call: asks Capy where it goes, puts the bytes there, and
