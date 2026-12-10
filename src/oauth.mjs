@@ -35,26 +35,60 @@ const CLIENT_REDIRECTS = {
   claude: url => url.origin === 'https://claude.ai' && url.pathname === '/api/mcp/auth_callback',
 };
 
-// OAUTH_CLIENTS names the client apps this Worker lets sign in. Without the setting that is ChatGPT alone,
-// as before. A name that is not a known client means the setting cannot be trusted, so nothing is accepted.
+// OAUTH_CLIENTS names the built-in client apps this Worker lets sign in. Without the setting that is ChatGPT
+// and Claude. A name that is not a known client means the setting cannot be trusted, so nothing is accepted.
 function enabledClients(env) {
   const named = String(env?.OAUTH_CLIENTS ?? '').split(',').map(part => part.trim()).filter(Boolean);
-  if (!named.length) return ['chatgpt'];
+  if (!named.length) return Object.keys(CLIENT_REDIRECTS);
   return named.every(name => Object.hasOwn(CLIENT_REDIRECTS, name)) ? named : [];
 }
 
-export function allowedRedirect(value, env) {
-  let url;
-  try { url = new URL(value); } catch { return false; }
-  return url.href === value && !url.search && !url.hash && !url.username && !url.password &&
-    enabledClients(env).some(name => CLIENT_REDIRECTS[name](url));
+// OAUTH_REDIRECT_URIS lists further redirect addresses the operator admits, for a standard MCP client that is
+// neither built-in app. Each entry is one exact address: https on a named host and the default port, or http on a loopback
+// literal for a desktop client. A loopback entry is written without a port and matches any port, because such a
+// client listens on a port it picks at run time (RFC 8252 section 7.3). No wildcard, query, fragment or
+// credentials. An entry that does not fit, or that names a built-in app's host, voids the whole setting.
+const LOOPBACK = new Set(['127.0.0.1', '[::1]', 'localhost']);
+const MAX_EXTRA = 8;
+const loopback = url => url.protocol === 'http:' && LOOPBACK.has(url.hostname);
+const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const hosted = url => url.protocol === 'https:' && HOSTNAME.test(url.hostname);
+const builtIn = url => ['chatgpt.com', 'claude.ai'].some(host => url.hostname === host || url.hostname.endsWith('.' + host));
+const plain = (url, value) => url.href === value && !url.search && !url.hash && !url.username && !url.password;
+function extraRedirects(env) {
+  const listed = String(env?.OAUTH_REDIRECT_URIS ?? '').split(',').map(part => part.trim()).filter(Boolean);
+  if (!listed.length) return [];
+  if (listed.length > MAX_EXTRA) return null;
+  const entries = [];
+  for (const value of listed) {
+    let url;
+    try { url = new URL(value); } catch { return null; }
+    if (value.length > 512 || !plain(url, value) || url.port || builtIn(url) || !(hosted(url) || loopback(url))) return null;
+    entries.push(url);
+  }
+  return entries;
 }
+const matchesExtra = (url, entries) => entries.some(entry => entry.protocol === url.protocol && entry.hostname === url.hostname &&
+  entry.pathname === url.pathname && (loopback(entry) || !url.port));
+
+// The profile a redirect address belongs to: a built-in app's name, 'other' for an operator-listed address,
+// or null when nothing admits it. A setting that cannot be trusted admits nothing at all.
+function redirectProfile(value, env) {
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (typeof value !== 'string' || !plain(url, value)) return null;
+  const clients = enabledClients(env), extra = extraRedirects(env);
+  if (!clients.length || extra === null) return null;
+  return clients.find(name => CLIENT_REDIRECTS[name](url)) ?? (matchesExtra(url, extra) ? 'other' : null);
+}
+
+export const allowedRedirect = (value, env) => redirectProfile(value, env) !== null;
 
 // The client app is derived from registered redirect addresses, never MCP clientInfo or a tool argument.
 // A registration cannot mix apps: otherwise a Claude sign-in could acquire ChatGPT event capabilities.
 export function clientProfile(uris, env) {
-  if (!Array.isArray(uris) || !uris.length || !uris.every(uri => allowedRedirect(uri, env))) return null;
-  const profiles = new Set(uris.map(uri => Object.keys(CLIENT_REDIRECTS).find(name => CLIENT_REDIRECTS[name](new URL(uri)))));
+  if (!Array.isArray(uris) || !uris.length) return null;
+  const profiles = new Set(uris.map(uri => redirectProfile(uri, env)));
   return profiles.size === 1 ? [...profiles][0] : null;
 }
 

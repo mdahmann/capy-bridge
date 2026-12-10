@@ -11,4 +11,10 @@ This release is built from that description. Compared with builds made from the 
 
 ## Clients
 
-Tested with ChatGPT custom MCP connectors only. The code can admit a second client app by configuration; that is untested and not part of this release.
+| Client | Sign-in | Status |
+|---|---|---|
+| ChatGPT custom MCP connectors | built in | Used with earlier private builds of this code. Not yet connected to this package. |
+| Claude (`claude.ai` custom connectors) | built in | Exercised by the test suite with a stand-in client only. No real Claude sign-in has been observed. |
+| Any other remote MCP client | only at addresses listed in `OAUTH_REDIRECT_URIS` | Exercised by the test suite with stand-in clients only. No real client has been tried. |
+
+Event subscriptions and notifications are offered to ChatGPT only. See [INSTALL.md](../INSTALL.md), Other MCP clients.
