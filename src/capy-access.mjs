@@ -61,9 +61,6 @@ export async function authorizeCapyOperation(env, operation, input) {
     const automation = await capy(env, '/automations/' + args.automationId);
     requireProject(env, automation.projectId);
   }
-  // A thread/PR relation can expose or mutate a second resource. The current untyped ref
-  // contract does not prove its project, so restricted identities cannot link through it.
-  if (restricted && ['issues.link', 'issues.unlink'].includes(operation)) refuse('operation_not_project_scoped');
   return { args, resources: [...new Map(resources.map(r => [r.kind + ':' + r.id, r])).values()] };
 }
 
