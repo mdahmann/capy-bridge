@@ -160,7 +160,7 @@ Approving grants that connection ordinary Capy writes as well as reads, with the
 | `PRIVACY_NOTICE_URL` | the https address of your privacy notice, linked from the sign-in page and the approval form. Unset, those pages say no notice was published. See [PRIVACY-NOTICE-TEMPLATE.md](PRIVACY-NOTICE-TEMPLATE.md) |
 | `OPERATOR_CONTACT` | a name or address shown on those pages as the operator, at most 200 characters |
 | `BRIDGE_PROFILE_NAME` | the name the agent's messages are labelled with; default is `TARGET` with a capital letter |
-| `CAPY_OPTIONAL_WRITES` | names of newer Capy write tools to list; default none. `capy_review_start` is one of them: see Starting a code review below |
+| `CAPY_OPTIONAL_WRITES` | names of newer Capy write tools to list; default none. Starting a review is not one of them: see Starting a code review below |
 | `CAPY_USAGE_ENABLED`, `RESOURCE_PLANNING_ENABLED`, `BRIDGE_PROFILE_ENABLED` | extra read-only tools; default off |
 | `OAUTH_CLIENTS` | which built-in client apps may sign in: `chatgpt`, `claude` or both, comma-separated. Unset or blank means ChatGPT only, which is how the example ships; set `chatgpt,claude` to admit Claude. A name it does not know switches sign-in off for everyone |
 | `OAUTH_REDIRECT_URIS` | further sign-in redirect addresses you admit for another MCP client; default none. See Claude and other MCP clients below |
@@ -169,18 +169,9 @@ Approving grants that connection ordinary Capy writes as well as reads, with the
 
 ## Starting a code review
 
-`capy_review_start` asks Capy to review one GitHub pull request. It is off unless you add it to `CAPY_OPTIONAL_WRITES`.
+The bridge does not start Capy code reviews. Start a review in Capy itself. The bridge can still read a pull request's existing review rounds, and triage findings if you switch that on.
 
-- **Cost.** A review can use your Capy plan's review allowance or credits. The bridge cannot see what a review costs and sets no budget. Check your Capy plan before you switch this on.
-- **Nothing automatic.** No schedule or event in the bridge starts a review. A review starts only when a connected assistant calls the tool.
-- **No built-in confirmation.** Once you switch the tool on, the bridge performs every valid call. The tool is marked as a consequential write, and some MCP clients ask you before running such a tool, but that is the client's choice and the bridge cannot require it. Whether ChatGPT or Claude asks has not been tested with this tool. If you need a guaranteed prompt before each review, leave the tool off.
-- **One pull request, one commit.** The call names the repository, the pull request number and the full head commit, so a pull request that moved since you looked is not reviewed by surprise.
-- **Capy decides.** The bridge has no access to GitHub. Whether the pull request can be reviewed (open, not a draft, at that commit, reachable with your key) and whether a round already exists for it are Capy's decisions. The bridge sends one start request and passes back Capy's answer or refusal; the answer says `started` or `adopted`. The bridge does not match earlier rounds by itself, because a round at the same commit can belong to a different base branch.
-- **Never sent.** Capy's option to refresh a finished round is never sent, and neither is a model choice; the tier can be `low` or `medium` only.
-- **Retries.** Each call carries a key you choose. If an answer is lost, repeat the call with the same key and the same commit. How Capy treats a repeated key is described by Capy and has not been tested here.
-- **Not for limited profiles.** A profile limited to named projects does not get this tool, because a repository names no project the bridge could check.
-
-This tool is tested against a stand-in for Capy only. It has not been run against Capy itself, so no review has been started through it.
+Why it is held: a review can use your plan's review allowance or credits, so each one should be approved by you for that exact pull request, commit, base and tier at the moment it runs. A Worker setting is not that approval, and an MCP client's own confirmation prompt is the client's choice, which the bridge cannot require. The bridge also cannot read a pull request's current commit and base branch for itself. `capy_review_start` is therefore not a tool on any Worker, and naming it in `CAPY_OPTIONAL_WRITES` is treated like any unknown name: it switches every optional write off.
 
 ## Claude and other MCP clients
 

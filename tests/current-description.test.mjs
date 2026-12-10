@@ -8,7 +8,7 @@ import { environment } from './d1.mjs';
 import { fakeCapy, rpc, tokens } from './helpers.mjs';
 import { OPTIONAL_WRITES } from '../src/capytools.mjs';
 
-const PLAIN_SHAPE = 'f64cdae1acf91a66c753fc348ca85f296d4597c3850d9de21286cceb55bd31cd', ALL_SHAPE = '458be42ce2b84ac273a4d5859c1bb8acdb953810e47d39c50280501f27e38f15';
+const PLAIN_SHAPE = 'f64cdae1acf91a66c753fc348ca85f296d4597c3850d9de21286cceb55bd31cd', ALL_SHAPE = '45e5dc897951043e167f9f1b548e9905d447cedb49503f342371efdf5663924c';
 const sha = value => createHash('sha256').update(value).digest('hex');
 async function connected(t, settings = {}) {
   const env = { ...environment(), ...settings }, access = (await tokens(env)).body.access_token, { capy } = fakeCapy(t), sent = [];
@@ -24,7 +24,7 @@ const shape = tools => sha(JSON.stringify(tools.map(tool => [tool.name, Object.k
 
 test('the tools, their fields and their required fields are exactly the reviewed set, with and without the optional writes', async t => {
   const plain = await (await connected(t)).tools(), all = await (await connected(t, { CAPY_OPTIONAL_WRITES: OPTIONAL_WRITES.join(',') })).tools();
-  assert.deepEqual([plain.length, all.length], [70, 76]);
+  assert.deepEqual([plain.length, all.length], [70, 75]);
   // Pinned from the reviewed catalogue. A new field on any existing tool, a field that stops being required, or a
   // tool that appears or disappears changes these, and has to be reviewed before the pin moves.
   assert.deepEqual([shape(plain), shape(all)], [PLAIN_SHAPE, ALL_SHAPE]);
