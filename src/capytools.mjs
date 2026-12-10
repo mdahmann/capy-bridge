@@ -12,7 +12,7 @@ const RESOURCE_ID = /^[A-Za-z0-9_-]{1,191}$/;
 const ERROR_TAGS = new Set([...contract.error_tags, 'capy/CrewRefused']);
 const CREW_REASONS = new Set(['not_found', 'cross_org', 'not_root', 'captain', 'archived', 'related', 'owner_outside',
   'widening', 'narrowing', 'cross_project', 'device_access', 'moved', 'not_in_crew']);
-const ASSISTANT = /^\s*\[([^\]\r\n]+?)\s*·\s*assistant\]\s*/;
+const ASSISTANT = /^\s*\[([^\]\r\n]*[^\]\s])\s*·\s*assistant\]\s*/;
 // Text the agent sends as itself is labelled with its name.
 const MESSAGE_FIELD = { 'messages.send': 'text', 'threads.create': 'message' };
 // A message may wait for the thread's current work or land at its next step. Capy's own default, interrupting

@@ -322,6 +322,19 @@ test('a message is labelled with the agent\'s name, queued unless steered, and m
   assert.equal(error(await tundra.tool('capy_thread_create', { projectId: 'project_1', message: 'no request id' })).code, 'invalid_arguments');
 });
 
+test('checking a message for an existing label takes linear time on long runs of spaces', async t => {
+  const w = await bridge(t);
+  const texts = ['[' + ' '.repeat(1_000_000), '[' + ' ·'.repeat(400_000), ' '.repeat(1_000_000) + '[', '[Kiwi · assistant]'.repeat(50_000) + 'end'];
+  for (const [i, text] of texts.entries()) {
+    const started = performance.now();
+    const { result } = await w.tool('capy_message_send', { threadId: 'jam_1', text, clientKey: 'slow' + i });
+    assert.equal(result.isError, undefined);
+    assert.ok(performance.now() - started < 1000, `input ${i} took ${Math.round(performance.now() - started)} ms`);
+  }
+  assert.equal(w.sent[0].body.text, '[Kiwi · assistant]\n\n[' + ' '.repeat(1_000_000));
+  assert.equal(w.sent[3].body.text, '[Kiwi · assistant]\n\nend');
+});
+
 // Each of these is something Capy accepts on a kept operation that the agent may not set.
 const GATED = [
   ['capy_message_send', { threadId: 'jam_1', text: 'hi', clientKey: 'k' }, [{ delivery: 'interrupt' }, { editOf: 'm'.repeat(26) }, { switchTo: 'm'.repeat(26) }, { model: { modelId: 'x' } }, { pullRequestAuthor: 'capy' }]],
