@@ -62,4 +62,4 @@ MIT for this project's original code: [LICENSE](LICENSE). Bundled packages keep 
 
 Independent community project. Not affiliated with, endorsed by, or supported by Capy, OpenAI, or Cloudflare. Product names are used only to say what this works with.
 
-Made by Miles Dahmann · Coyote Labs
+Made by Miles Dahmann · [Coyote Labs](https://withcoyote.com)
