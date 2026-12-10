@@ -162,9 +162,25 @@ Approving grants that connection ordinary Capy writes as well as reads, with the
 | `BRIDGE_PROFILE_NAME` | the name the agent's messages are labelled with; default is `TARGET` with a capital letter |
 | `CAPY_OPTIONAL_WRITES` | names of newer Capy write tools to list; default none |
 | `CAPY_USAGE_ENABLED`, `RESOURCE_PLANNING_ENABLED`, `BRIDGE_PROFILE_ENABLED` | extra read-only tools; default off |
-| `OAUTH_CLIENTS` | client apps allowed to sign in; default ChatGPT only |
+| `OAUTH_CLIENTS` | which built-in client apps may sign in: `chatgpt`, `claude` or both, comma-separated. Unset or blank means ChatGPT only, which is how the example ships; set `chatgpt,claude` to admit Claude. A name it does not know switches sign-in off for everyone |
+| `OAUTH_REDIRECT_URIS` | further sign-in redirect addresses you admit for another MCP client; default none. See Claude and other MCP clients below |
 
 `BRIDGE_IDENTITIES_JSON`, `DOT_ROUTING_ENABLED`, `OWNERSHIP_ENABLED`, `CONTINUITY_ENABLED`, `CONTINUITY_V2_WRITES_ENABLED`, `CREW_CONNECTION_DELEGATION_ENABLED` and `WORKSPACE_AGENTS_JSON` switch on features that are not part of v0.1. Leave them unset.
+
+## Claude and other MCP clients (untested)
+
+Sign-in is accepted only from client apps whose redirect address the Worker recognises. As shipped, only ChatGPT may sign in. To admit Claude (`claude.ai`) as well, uncomment the `OAUTH_CLIENTS` line in your `wrangler.jsonc` so it reads `"OAUTH_CLIENTS": "chatgpt,claude"`, add the comma the line before it then needs, and deploy again. A Worker with no `OAUTH_CLIENTS` setting admits ChatGPT alone, so upgrading an existing install changes nothing until you add the setting. Only ChatGPT has been used with earlier builds of this code; a Claude sign-in has been exercised in the test suite only, not with the real app.
+
+To admit another standards-following remote MCP client, list its exact OAuth redirect address in `OAUTH_REDIRECT_URIS`, comma-separated, at most eight:
+
+- A hosted client: its full `https://` address on a named host, with no port, query or fragment. Only that exact address is accepted; there are no wildcards.
+- A desktop client that listens on your own machine: `http://127.0.0.1/<path>` or `http://[::1]/<path>`, written without a port. Any port except 0 is then accepted on that address and path, because such clients pick a port when they start. The name `localhost` is not accepted; use the address. No desktop client has been tried, so treat this as untested.
+
+Take the address from the client's documentation or from the error it shows when sign-in is refused. An entry the Worker cannot accept, or one on a built-in app's host, switches sign-in off for every client until it is corrected, so a typing mistake cannot widen access.
+
+Removing an app from `OAUTH_CLIENTS`, or an address from `OAUTH_REDIRECT_URIS`, stops its sign-ins, codes, new tokens and tool calls while it is off. It is a pause, not a revocation: put the setting back and connections approved earlier work again without a new approval. To end connections for good, delete their rows from the `oauth_tokens` table in your D1 database. Deleting every row disconnects every client, and each then needs a new approval. That follows from how the Worker looks tokens up; it has not been run as a procedure.
+
+Every connection, from any client, is still approved by you with a pairing code behind Access, and gets the same Capy access as any other. Claude and any client admitted by address get the Capy tools only: event subscriptions, notifications and changes to the thread watch list stay with ChatGPT. The approval page shows the pairing code but does not name the client app or its address, so match the code against the sign-in you started. A loopback address can be claimed by any program running on the same computer, so approve a pairing code only for a sign-in you started yourself.
 
 ## Notifications (optional, and unverified in ordinary chats)
 

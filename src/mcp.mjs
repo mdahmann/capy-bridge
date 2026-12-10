@@ -53,11 +53,15 @@ const bridgeTools = [
   }
 } }));
 
+const WATCH_CHANGES = new Set(['bridge_thread_watch_add', 'bridge_thread_watch_remove']);
+
 function server(env, grant, client, ctx) {
   // A write this Worker has not switched on is not listed, and calling it is the same as calling a tool that does not exist.
   const ordinaryTools = guardedCapyTools(env, capyTools.filter(tool => offered(env, tool.name)));
   const continuity = continuityTools(env, ordinaryTools);
-  const tools = [...bridgeTools, ...ordinaryTools, ...continuity, ...crewTools(env), ...connectionDelegationTools(env),
+  // Watching a thread only matters to a client that can subscribe to wakes, so only that client may change the list.
+  const ownTools = bridgeTools.filter(tool => client === 'chatgpt' || !WATCH_CHANGES.has(tool.name));
+  const tools = [...ownTools, ...ordinaryTools, ...continuity, ...crewTools(env), ...connectionDelegationTools(env),
     ...(client === 'chatgpt' ? chatRoutingTools(env) : []), ...resourcePlanningTools(env), ...usageTools(env),
     ...(!restrictedIdentity(env) ? workspaceAgentTools(env) : []), ...profileTools(env),
     ...ownershipTools(env, (e, g, reference) => resolveWorkResource(e, reference)), ...workFeedbackTools(env)];
@@ -135,7 +139,7 @@ export async function handleMcp(request, env, grant, ctx) {
   if (!client) return unauthorized(request);
   // Server-to-server MCP normally has no Origin. If a browser supplies it, validate it exactly.
   const origin = request.headers.get('Origin');
-  const allowedOrigins = [new URL(request.url).origin, client === 'claude' ? 'https://claude.ai' : 'https://chatgpt.com'];
+  const allowedOrigins = [new URL(request.url).origin, ...(client === 'claude' ? ['https://claude.ai'] : client === 'chatgpt' ? ['https://chatgpt.com'] : [])];
   if (origin !== null && !allowedOrigins.includes(origin)) return Response.json({ error: 'origin_not_allowed' }, { status: 403 });
   // Read once, within the limit, before anything parses it; the handler then gets the same bytes.
   const text = await boundedText(request, MAX_BODY);
@@ -146,7 +150,7 @@ export async function handleMcp(request, env, grant, ctx) {
     asked = { method: METHODS.has(body?.method) ? body.method : 'other', request_id: await fingerprint(body?.id) };
   } catch { /* the handler reports the malformed body */ }
   request = new Request(request.url, { method: 'POST', headers: request.headers, body: text });
-  const handler = createMcpHandler(() => server(env, grant, client, ctx), { legacy: client === 'claude' ? 'stateless' : 'reject', responseMode: 'auto', maxRequestBodySize: MAX_BODY, maxSubscriptions: 0, keepAliveMs: 0 });
+  const handler = createMcpHandler(() => server(env, grant, client, ctx), { legacy: client === 'chatgpt' ? 'reject' : 'stateless', responseMode: 'auto', maxRequestBodySize: MAX_BODY, maxSubscriptions: 0, keepAliveMs: 0 });
   const response = await handler.fetch(request);
   response.headers.set('Cache-Control', 'private, no-store');
   await outcome(asked, response);
