@@ -7,7 +7,6 @@ import { OwnershipError, OWNERSHIP_LIMITS, ownershipAuthority, authenticateOwner
   ownershipAuthorizationSql as AUTH, ownershipAuthorizationValues as authValues, ownershipRecord } from './ownership.mjs';
 
 const MAX_CREATIONS = 8192, MAX_PER_WORKER = 256;
-const NOW = "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const OPEN = "('admitted','dispatched','uncertain')";
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,190}$/;
 const sql = (env, query, ...values) => env.DB.prepare(query).bind(...values);

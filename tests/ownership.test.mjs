@@ -6,7 +6,7 @@ import { registerCrewWorker } from '../src/crew.mjs';
 import { resolveIdentityEnvironment } from '../src/identities.mjs';
 import { OwnershipError, claimOwnership, ownershipRecord, ownershipStatus, ownershipTools,
   offerOwnershipHandoff, acceptOwnershipHandoff, cancelOwnershipHandoff, reserveOwnedMutation,
-  dispatchOwnedMutation, settleOwnedMutation, cancelAdmittedMutation, reconcileOwnedMutation,
+  dispatchOwnedMutation, cancelAdmittedMutation, reconcileOwnedMutation,
   runOwnedMutation } from '../src/ownership.mjs';
 
 const ITEM = { kind: 'issue', id: 'issue_one', project_id: 'project_shared', ref: 'BASE-50' };

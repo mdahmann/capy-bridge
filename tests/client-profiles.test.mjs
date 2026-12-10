@@ -35,9 +35,8 @@ async function legacy(env, access, method, params = {}, origin) {
   return { status: response.status, body: JSON.parse(payload) };
 }
 
-test('a client app can be switched off and registration never mixes their redirects', async () => {
+test('client apps are opt-in and registration never mixes their redirects', async () => {
   const env = environment();
-  env.OAUTH_CLIENTS = 'chatgpt';
   assert.equal((await register(env, [CLAUDE])).status, 400);
   env.OAUTH_CLIENTS = 'chatgpt,claude';
   assert.equal((await register(env, [CLAUDE, REDIRECT])).status, 400);

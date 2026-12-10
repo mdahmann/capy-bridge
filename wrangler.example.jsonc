@@ -14,7 +14,10 @@
     "CALLBACK_HOSTS": "",
     "ACCESS_TEAM_DOMAIN": "https://example-team.cloudflareaccess.com",
     "ACCESS_AUD": "example-access-audience-tag",
-    "OWNER_EMAIL": "owner@example.com"
+    "OWNER_EMAIL": "owner@example.com",
+    // Client apps that may start a sign-in; you still approve each connection. Remove "claude" for ChatGPT only.
+    // Without this line the Worker admits ChatGPT alone.
+    "OAUTH_CLIENTS": "chatgpt,claude"
   }
   // No cron trigger: the Worker never scans Capy and never sends a notification.
   // No feature flag is set: nothing outside v0.1 is enabled.

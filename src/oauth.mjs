@@ -36,19 +36,20 @@ const CLIENT_REDIRECTS = {
 };
 
 // OAUTH_CLIENTS names the built-in client apps this Worker lets sign in. Without the setting that is ChatGPT
-// and Claude. A name that is not a known client means the setting cannot be trusted, so nothing is accepted.
+// alone; Claude is admitted only when named. A name that is not a known client means the setting cannot be
+// trusted, so nothing is accepted.
 function enabledClients(env) {
   const named = String(env?.OAUTH_CLIENTS ?? '').split(',').map(part => part.trim()).filter(Boolean);
-  if (!named.length) return Object.keys(CLIENT_REDIRECTS);
+  if (!named.length) return ['chatgpt'];
   return named.every(name => Object.hasOwn(CLIENT_REDIRECTS, name)) ? named : [];
 }
 
 // OAUTH_REDIRECT_URIS lists further redirect addresses the operator admits, for a standard MCP client that is
 // neither built-in app. Each entry is one exact address: https on a named host and the default port, or http on a loopback
-// literal for a desktop client. A loopback entry is written without a port and matches any port, because such a
+// IP literal (not the name localhost) for a desktop client. A loopback entry is written without a port and matches any port, because such a
 // client listens on a port it picks at run time (RFC 8252 section 7.3). No wildcard, query, fragment or
 // credentials. An entry that does not fit, or that names a built-in app's host, voids the whole setting.
-const LOOPBACK = new Set(['127.0.0.1', '[::1]', 'localhost']);
+const LOOPBACK = new Set(['127.0.0.1', '[::1]']);
 const MAX_EXTRA = 8;
 const loopback = url => url.protocol === 'http:' && LOOPBACK.has(url.hostname);
 const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -69,7 +70,7 @@ function extraRedirects(env) {
   return entries;
 }
 const matchesExtra = (url, entries) => entries.some(entry => entry.protocol === url.protocol && entry.hostname === url.hostname &&
-  entry.pathname === url.pathname && (loopback(entry) || !url.port));
+  entry.pathname === url.pathname && (loopback(entry) ? url.port !== '0' : !url.port));
 
 // The profile a redirect address belongs to: a built-in app's name, 'other' for an operator-listed address,
 // or null when nothing admits it. A setting that cannot be trusted admits nothing at all.
@@ -192,6 +193,9 @@ export async function continueAuthorization(request, env, now) {
   const row = await env.DB.prepare('SELECT r.*, gi.identity_id FROM oauth_requests r LEFT JOIN oauth_grant_identities gi ON gi.grant_id = r.id ' +
     'WHERE r.id = ? AND r.browser_hash = ? AND r.expires_at > ?').bind(id, browserHash, clock()).first();
   if (!row || row.expires_at <= clock()) return page('Sign-in expired', ['Start the connection again from ChatGPT.']);
+  // The setting is checked again here and at the token endpoint: a client app or address removed after a
+  // sign-in started gets no code and no token, whatever was approved in the meantime.
+  if (!allowedRedirect(row.redirect_uri, env)) return page('Sign-in request not recognised', ['This sign-in request did not come from a registered app.']);
   if (row.code_hash) return page('Sign-in already completed', ['You can close this page.']);
   if (!row.approved) return waiting(request, env, id, row.pairing_code);
   const code = randomToken(32);
@@ -225,7 +229,8 @@ export async function token(request, env, now) {
     const codeHash = await sha256hex(form.get('code') ?? '');
     const row = await env.DB.prepare('SELECT r.*, gi.identity_id FROM oauth_requests r LEFT JOIN oauth_grant_identities gi ON gi.grant_id = r.id WHERE r.code_hash = ?').bind(codeHash).first();
     const valid = row && row.approved === 1 && row.expires_at > clock() && row.client_id === clientId && row.redirect_uri === form.get('redirect_uri') &&
-      b64url(await sha256(form.get('code_verifier') ?? '')) === row.code_challenge && resolveProfile(env, row.identity_id);
+      b64url(await sha256(form.get('code_verifier') ?? '')) === row.code_challenge && resolveProfile(env, row.identity_id) &&
+      allowedRedirect(row.redirect_uri, env);
     const spend = env.DB.prepare('DELETE FROM oauth_requests WHERE code_hash = ?').bind(codeHash);
     // A code presented with the wrong details is spent as well, so it cannot be tried again.
     if (!valid) { await spend.run(); return oauthError('invalid_grant'); }
@@ -242,6 +247,12 @@ export async function token(request, env, now) {
 
   if (form.get('grant_type') === 'refresh_token') {
     const oldHash = await sha256hex(form.get('refresh_token') ?? '');
+    // A client whose app or address is not admitted right now gets no new tokens. Its refresh token is left
+    // as it is, neither spent nor revoked: switching a client off is a pause, and revoking a grant is separate.
+    const registered = await env.DB.prepare('SELECT redirect_uris FROM oauth_clients WHERE id = ?').bind(clientId).first();
+    let admitted = null;
+    try { admitted = registered && clientProfile(JSON.parse(registered.redirect_uris), env); } catch { admitted = null; }
+    if (!admitted) return oauthError('invalid_grant');
     const approved = await env.DB.prepare("SELECT gi.identity_id FROM oauth_tokens t JOIN oauth_grant_identities gi ON gi.grant_id = t.grant_id " +
       "WHERE t.hash = ? AND t.kind = 'refresh' AND t.client_id = ? AND t.expires_at > ?").bind(oldHash, clientId, clock()).first();
     const identity = approved && resolveProfile(env, approved.identity_id) ? approved.identity_id : '';

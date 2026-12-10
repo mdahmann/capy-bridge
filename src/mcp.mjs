@@ -53,11 +53,15 @@ const bridgeTools = [
   }
 } }));
 
+const WATCH_CHANGES = new Set(['bridge_thread_watch_add', 'bridge_thread_watch_remove']);
+
 function server(env, grant, client, ctx) {
   // A write this Worker has not switched on is not listed, and calling it is the same as calling a tool that does not exist.
   const ordinaryTools = guardedCapyTools(env, capyTools.filter(tool => offered(env, tool.name)));
   const continuity = continuityTools(env, ordinaryTools);
-  const tools = [...bridgeTools, ...ordinaryTools, ...continuity, ...crewTools(env), ...connectionDelegationTools(env),
+  // Watching a thread only matters to a client that can subscribe to wakes, so only that client may change the list.
+  const ownTools = bridgeTools.filter(tool => client === 'chatgpt' || !WATCH_CHANGES.has(tool.name));
+  const tools = [...ownTools, ...ordinaryTools, ...continuity, ...crewTools(env), ...connectionDelegationTools(env),
     ...(client === 'chatgpt' ? chatRoutingTools(env) : []), ...resourcePlanningTools(env), ...usageTools(env),
     ...(!restrictedIdentity(env) ? workspaceAgentTools(env) : []), ...profileTools(env),
     ...ownershipTools(env, (e, g, reference) => resolveWorkResource(e, reference)), ...workFeedbackTools(env)];
