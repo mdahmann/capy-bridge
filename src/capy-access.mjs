@@ -46,8 +46,13 @@ export async function authorizeCapyOperation(env, operation, input) {
     if (!args.projectId && !args.projectIds?.length) args.projectIds = [...env.CAPY_PROJECT_IDS];
   }
   const threadIds = args.threadId ? [args.threadId] : Array.isArray(args.threadIds) ? args.threadIds : [];
-  if (threadIds.length > 20) refuse('work_resource_limit');
+  // A thread assignee is a reference to work in some project. It is checked but is not a fence key.
+  const assignedThreads = restricted ? threadAssignees(args.assignees) : [];
+  if (threadIds.length + assignedThreads.length > 20) refuse('work_resource_limit');
   for (const id of new Set(threadIds)) resources.push(await resolveWorkResource(env, { kind: 'thread', id }));
+  for (const id of new Set(assignedThreads)) await resolveWorkResource(env, { kind: 'thread', id });
+  // A file id names no project, so a restricted identity cannot prove an attachment is its own.
+  if (restricted && args.files != null && (!Array.isArray(args.files) || args.files.length)) refuse('files_not_project_scoped');
   for (const id of new Set([args.code, args.parent, args.issue].filter(value => value != null))) {
     resources.push(await resolveWorkResource(env, { kind: 'issue', id }));
   }
@@ -65,6 +70,12 @@ export async function authorizeCapyOperation(env, operation, input) {
   // contract does not prove its project, so restricted identities cannot link through it.
   if (restricted && ['issues.link', 'issues.unlink'].includes(operation)) refuse('operation_not_project_scoped');
   return { args, resources: [...new Map(resources.map(r => [r.kind + ':' + r.id, r])).values()] };
+}
+
+function threadAssignees(assignees) {
+  if (assignees == null) return [];
+  if (!Array.isArray(assignees) || !assignees.every(record)) refuse('invalid_work_resource');
+  return assignees.filter(value => value.kind !== 'user').map(value => value.kind === 'thread' ? value.id : refuse('invalid_work_resource'));
 }
 
 export async function filterCapyResult(env, operation, result) {

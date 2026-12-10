@@ -3,6 +3,7 @@
 import { failure } from './capytools.mjs';
 import { identityId } from './identities.mjs';
 import { requireProject, ProjectAccessError } from './capy-access.mjs';
+import { isBridgeAuthored } from './bridge-authors.mjs';
 import { ownershipStatus, OwnershipError } from './ownership.mjs';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,190}$/;
@@ -141,10 +142,18 @@ async function resume(env, args, grant, context, readIssue, readComments) {
   const comments = [...page.items].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) || b.id.localeCompare(a.id));
   const provenance = item => ({ comment_id: item.id, author: actor(item.author),
     created_at: date(item.createdAt), edited_at: date(item.editedAt), provenance: 'unattested_issue_text' });
-  const candidates = [], unreadableCheckpoints = [];
-  let candidateCount = 0, unreadableCount = 0;
+  const candidates = [], unreadableCheckpoints = [], foreignCheckpoints = [];
+  let candidateCount = 0, unreadableCount = 0, foreignCount = 0;
   for (const item of comments) {
     if (!item.body.startsWith('### Capy Dot checkpoint · v')) continue;
+    // Only comments whose structured Capy author is a configured bridge actor are
+    // candidates. Anyone else can imitate the marker and copy writer fields, so a
+    // foreign checkpoint is listed by provenance only and its claims are not parsed.
+    if (!isBridgeAuthored(env, item)) {
+      foreignCount++;
+      if (foreignCheckpoints.length < 3) foreignCheckpoints.push({ ...provenance(item), provenance: 'non_bridge_author_issue_text' });
+      continue;
+    }
     const parsed = checkpointIn(item.body);
     if (parsed) {
       candidateCount++;
@@ -173,12 +182,13 @@ async function resume(env, args, grant, context, readIssue, readComments) {
       state, stateId: clip(issue.stateId, 191), assignees: (Array.isArray(issue.assignees) ? issue.assignees : []).slice(0, 10).map(actor).filter(Boolean),
       updatedAt: date(issue.updatedAt), source: 'capy_issue_get' },
     view: outline ? 'fresh_review' : 'resume', ownership, checkpoint_candidates: candidates,
-    unreadable_checkpoint_candidates: unreadableCheckpoints, recent_comments: recent,
+    unreadable_checkpoint_candidates: unreadableCheckpoints, foreign_checkpoint_comments: foreignCheckpoints,
+    recent_comments: recent,
     ...(outline ? { context_limit: 'Pointers only. Prior checkpoint prose, issue description, decisions, and holds are not included. Read the live brief and direct approval/hold records before taking action. Do not infer that no holds exist.' } : {}),
     history: { scope: 'returned_upstream_page', complete_history_verified: false,
       received_comments: comments.length, returned_comments: recent.length, returned_checkpoints: candidates.length,
       omitted_comments: comments.length - recent.length, omitted_checkpoints: candidateCount - candidates.length,
-      unreadable_checkpoints: unreadableCount, more_upstream_comments: moreUpstream },
+      unreadable_checkpoints: unreadableCount, foreign_checkpoints: foreignCount, more_upstream_comments: moreUpstream },
     authority: AUTHORITY, next_checks: nextChecks,
     resume_prompt: (outline
       ? `Review ${issue.code} independently with bridge_resume_issue using view=fresh_review. Retrieve the current brief and direct approval/hold records before acting. Read prior checkpoint prose only to resolve a specific unanswered question; state that question before retrieving it. Use the existing authorized connection; context reads require no worker enrollment or capability. `

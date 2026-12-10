@@ -118,3 +118,26 @@ test('revocation during an indirect-resource preflight prevents an ordinary ungu
   assert.equal(answer.structuredContent.error.code, 'identity_unavailable');
   assert.equal(f.calls.filter(x => x.method === 'POST').length, 0);
 });
+
+test('Kiwi cannot point an issue at a Home thread or attach a file it cannot scope', async t => {
+  const env = identityEnvironment(false), f = fakeIdentityCapy(t), kiwi = await connection(env, 'kiwi_crew');
+  f.threads.set('thread_home', { projectId: HOME, messages: [] });
+  f.threads.set('thread_harbor', { projectId: HARBOR, messages: [] });
+  f.comments.set('HBR-1', { id: 'issue_one', projectId: HARBOR, comments: [] });
+  const writes = () => f.calls.filter(c => c.method !== 'GET').length;
+  const denied = await kiwi.tool('capy_issue_create', { projectId: HARBOR, title: 'Steer Home', assignees: [{ kind: 'thread', id: 'thread_home' }] });
+  assert.equal(denied.structuredContent.error.code, 'project_not_permitted');
+  const updated = await kiwi.tool('capy_issue_update', { code: 'HBR-1', assignees: [{ kind: 'user', id: 'user_kiwi_crew' }, { kind: 'thread', id: 'thread_home' }] });
+  assert.equal(updated.structuredContent.error.code, 'project_not_permitted');
+  for (const [name, args] of [['capy_issue_create', { projectId: HARBOR, title: 'Attach', files: [{ fileId: 'file_home', name: 'a.txt' }] }],
+    ['capy_issue_comment', { code: 'HBR-1', body: 'See file', files: [{ fileId: 'file_home', name: 'a.txt' }] }]]) {
+    assert.equal((await kiwi.tool(name, args)).structuredContent.error.code, 'files_not_project_scoped');
+  }
+  assert.equal(writes(), 0);
+  f.intercept(call => call.method === 'POST' && call.path === '/api/v1/issues'
+    ? Response.json({ id: 'issue_two', code: 'HBR-2', projectId: HARBOR, assignees: call.body.assignees }) : null);
+  const allowed = await kiwi.tool('capy_issue_create', { projectId: HARBOR, title: 'Harbor work', assignees: [{ kind: 'thread', id: 'thread_harbor' }] });
+  assert.equal(allowed.structuredContent.code, 'HBR-2');
+  assert.equal(writes(), 1);
+  assert.deepEqual(f.calls.find(c => c.method === 'POST').body.assignees, [{ kind: 'thread', id: 'thread_harbor' }]);
+});

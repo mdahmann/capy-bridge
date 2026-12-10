@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { environment } from './d1.mjs';
-import { CrewError, crewTools, registerCrewWorker, listCrewWorkers, renewCrewWorker, renewCrewLease, authenticateCrewWorker, activeCrewWorker,
+import { CREW_LIMITS, CrewError, crewTools, registerCrewWorker, listCrewWorkers, renewCrewWorker, renewCrewLease, authenticateCrewWorker, activeCrewWorker,
   enqueueCrewJob, listCrewJobs, getCrewJob, claimCrewJob, finishCrewJob, revokeCrewWorker, maintainCrew,
   crewNotificationEligible } from '../src/crew.mjs';
 
@@ -63,6 +63,20 @@ test('registration requires a live persisted grant and bounds worker count atomi
   const attempts = await Promise.allSettled(Array.from({ length: 24 }, (_, n) => registerCrewWorker(env, GRANT, { name: 'Worker ' + n }, NOW)));
   assert.equal(attempts.filter(r => r.status === 'fulfilled').length, 16);
   assert.equal(count(env, 'crew_workers'), 16);
+});
+
+test('revoked workers count against a per-grant stored cap so one grant cannot exhaust the shared table', async () => {
+  const env = setup();
+  for (let n = 0; n < CREW_LIMITS.storedWorkers; n++) {
+    const worker = await registerCrewWorker(env, GRANT, { name: 'Churn ' + n }, NOW);
+    await revokeCrewWorker(env, GRANT, identity(worker), NOW);
+  }
+  assert.equal(count(env, 'crew_workers'), CREW_LIMITS.storedWorkers);
+  await assert.rejects(registerCrewWorker(env, GRANT, { name: 'One more' }, NOW), reason('worker_admission_refused'));
+  const other = await registerCrewWorker(env, 'grant_other', { name: 'Other lead' }, NOW);
+  assert.match(other.worker_id, /^wrk_/);
+  await maintainCrew(env, NOW + CREW_LIMITS.retentionMs);
+  assert.match((await registerCrewWorker(env, GRANT, { name: 'After retention' }, NOW + CREW_LIMITS.retentionMs)).worker_id, /^wrk_/);
 });
 
 test('a task and minimal notification commit together for only the chosen worker', async () => {

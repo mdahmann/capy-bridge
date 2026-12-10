@@ -315,3 +315,32 @@ for (const status of [400, 422]) {
     assert.deepEqual([w.found(), await w.status()], [[fresh.id], 'watching']);
   });
 }
+
+for (const filler of ['[', '[](']) {
+  test('a 1 MB message of ' + filler + ' is passed over at once, and a 60 KB one is read at once with its tag still counted', async t => {
+    const w = await bridge(t);
+    await w.subscribe();
+    await w.tool('add', { thread_id: THREAD });
+    await w.run();
+    const timed = async () => { const start = performance.now(); await w.run(); return performance.now() - start; };
+    w.say(filler.repeat(Math.ceil(1_000_000 / filler.length)) + ' ' + TAG);
+    assert.ok(await timed() < 500);
+    assert.equal(w.wakes().length, 0, 'a message over 64 KB is not looked at');
+    const near = w.say(filler.repeat(Math.floor(60_000 / filler.length)) + ' ' + TAG), plain = w.say('plain ' + TAG);
+    assert.ok(await timed() < 500);
+    assert.deepEqual(w.wakes().flatMap(e => e.data.mentions.map(m => m.messageId)), [near.id, plain.id]);
+  });
+}
+
+test('a thread whose read fails is marked read first, so the next run reads the others before it', async t => {
+  const w = await bridge(t);
+  w.capy.threads.jam_other = { projectId: 'project_1', messages: [] };
+  await w.subscribe();
+  await w.tool('add', { thread_id: THREAD });
+  await w.tool('add', { thread_id: 'jam_other' });
+  await w.run();
+  w.capy.fail = url => url.pathname.endsWith('/' + THREAD + '/messages') ? new Response('{}', { status: 500 }) : null;
+  const tagged = w.say(TAG + ' in the other thread', {}, 'jam_other');
+  await w.run(); await w.run();
+  assert.deepEqual(w.wakes().map(x => [x.data.threadId, x.data.mentions[0].messageId]), [['jam_other', tagged.id]]);
+});
