@@ -4,6 +4,12 @@
 
 Connect ChatGPT and compatible AI assistants to your Capy projects, issues and captains. A self-hosted MCP connector for shared context, delegation and review.
 
+![Illustration with stand-in screens: a ChatGPT assistant called Dot has read a Capy issue through the bridge, drafted a comment and asks for approval before posting it.](docs/images/hero.jpg)
+
+## How it works
+
+Assign a Capy issue to your Dot, or just ask in a chat. It reads the issue through the bridge, drafts a reply and asks before it writes anything. Approve it and the comment lands on the issue in Capy. Waking Dot on assignment is experimental and off by default. The screen above is an illustration, not a recording.
+
 ![ChatGPT and opt-in Claude connect through a self-hosted MCP bridge to Capy projects, issues and captain threads. Other clients are unverified; Dot notifications are experimental.](docs/images/overview.svg)
 
 ## What you can do
