@@ -257,9 +257,8 @@ test('every operation off the list is refused by name, whatever its method, and 
     const body = await w.tool(op.name, {});
     assert.deepEqual([body.error?.code, body.error?.data?.reason], [-32602, 'unknown_tool'], op.name);
   }
-  for (const name of ['capy_automation_trigger', 'capy_automation_webhook_rotate']) {
-    assert.equal((await w.tool(name)).error?.data?.reason, 'unknown_tool', name);
-  }
+  assert.ok(off.some(op => op.name === 'capy_automation_trigger'));
+  assert.ok(off.some(op => op.name === 'capy_automation_webhook_rotate'));
   assert.equal(w.capy.calls.length, 0);
 });
 

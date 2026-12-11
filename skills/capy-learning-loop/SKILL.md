@@ -1,17 +1,17 @@
 ---
 name: capy-learning-loop
-description: Turn an evidence-backed evaluation finding into a bounded regression, reviewed experiment and measurable next-task learning. Propose only until the owner approves the exact change.
+description: Convert a verified failure or useful correction into one scoped, reversible experiment and check actual adoption. Propose only until the owner approves the exact action.
 ---
 
 # Learning loop
 
-Use capy-agent-evals or an existing accepted review. Reuse the project's current learning issue, owner and change controls. Do not create a new automation, permission or competing writer.
+Reuse the current issue, writer and approval rules. Do not create a competing owner, schedule, dashboard or new permission.
 
-1. Identify a repeated or severe failure, source evidence and possible cause. Check for an existing equivalent lesson.
-2. Draft a candidate: source reference, local/shared scope, affected version, exact proposed change, owner, acceptance check, regression fixture, rollback and next consumer. Deduplicate by source outcome and affected version. Keep project exceptions local.
-3. Freeze a baseline and separate holdout before behavior changes. Include normal, failure, legitimate wait, superseded scope, missing-evidence and duplicate/retry cases where relevant. Freeze hard requirements separately from preferences. Use only synthetic public examples; keep live evidence within its source audience.
-4. Show the exact proposed handoff/action and get owner approval before sending, editing, spending or moving execution placement. Use the smallest authorized experiment. Preserve the old artifact and release gates.
-5. Compare paired fixtures with the same rubric. Review the next relevant actual task, not merely a synthetic score. Preserve version, diff, readback and rollback. Reject critical gate failures, lost evidence or unresolved regressions.
-6. Recommend promotion only with independent review, human approval and meaningful improvement on unseen cases; shared changes require a second relevant context. Record adoption and benefit on the existing issue. If inconclusive, retain or restore the prior version. Retire duplicate or ineffective experiments.
+1. At a meaningful closeout, look for a severe or recurring failure. Record source, impact and cause hypothesis. If routine success, already fixed, duplicate, stale or a local exception outside scope, stop; record disposition only if useful.
+2. For a new candidate record: source outcome + affected version (dedup key), local/shared scope, smallest change, owner, measurable check, regression and rollback. Identify next normal consumer; don't launch a proof task just to fill a report.
+3. Freeze baseline and holdout before the change. Include relevant success, failure, missing evidence, wait and duplicate cases. Preserve mandatory controls. Keep private evidence in its original audience; public examples must be invented.
+4. Show exact proposed action for approval before writing, spending, moving work or starting a replay. Use existing writer; preserve version, diff and readback.
+5. Distinguish proposed, approved, installed/read back, observed on a next task and measured benefit. These are separate states. A reported use or synthetic pass is not proof of adoption or savings. Compare matched cases when possible and retain any missing evidence.
+6. Promote only after independent review, human approval, no gate regression and improvement on unseen cases. Shared changes need a second relevant context. Keep or restore the prior version when inconclusive; retire ineffective or duplicate guidance.
 
-Output: source, candidate, owner, frozen checks, baseline/candidate evidence (or not run), scope, risks, approval needed, version/rollback and actual adoption evidence. Never mark a draft, delivered message or synthetic test as adopted.
+Output: disposition, evidence, proposed change and owner, acceptance/rollback, latest verified adoption state and next normal check. No new paperwork for ordinary successful work.

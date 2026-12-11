@@ -1,16 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { validate, report, compare, calibrate } from '../tools/agent-evals/eval.mjs';
 
-const fixture = name => JSON.parse(readFileSync(new URL('../tools/agent-evals/fixtures/'+name+'.json',import.meta.url),'utf8'));
+import { fixture } from '../tools/agent-evals/demo.mjs';
 const changed = (name,fn) => { const f=fixture(name); fn(f); return f; };
 const cli = (...args) => spawnSync(process.execPath,[fileURLToPath(new URL('../tools/agent-evals/eval.mjs',import.meta.url)),...args],{encoding:'utf8'});
-const pathFor = name => fileURLToPath(new URL('../tools/agent-evals/fixtures/'+name+'.json',import.meta.url));
 
 test('synthetic baseline separates terminal execution, objective and verified verdict',()=>{
   const r=report(fixture('baseline'));
@@ -122,14 +121,20 @@ test('calibration requires human/synthetic labels and same configuration',()=>{
   assert.throws(()=>calibrate(b,fixture('judge')),/human reference/);
   assert.throws(()=>calibrate(fixture('baseline'),fixture('candidate')),/same evaluated configuration/);
 });
-test('CLI reports, compares and calibrates, and redacts parser errors',()=>{
-  for(const [cmd,...args] of [['report','baseline'],['compare','baseline','candidate'],['calibrate','baseline','judge']]){
-    const r=cli(cmd,...args.map(pathFor)); assert.equal(r.status,0,r.stderr);
-    assert.equal(JSON.parse(r.stdout).totals.n,9);
-  }
-  assert.notEqual(cli('report').status,0);
+test('CLI reports, compares and calibrates, supports a compact summary, and redacts parser errors',()=>{
   const d=mkdtempSync(join(tmpdir(),'agent-evals-test-'));
   try {
+    const pathFor=name=>join(d,name+'.json');
+    for(const name of ['baseline','candidate','judge']) writeFileSync(pathFor(name),JSON.stringify(fixture(name)));
+    for(const [cmd,...args] of [['report','baseline'],['compare','baseline','candidate'],['calibrate','baseline','judge']]){
+      const r=cli(cmd,...args.map(pathFor)); assert.equal(r.status,0,r.stderr);
+      assert.equal(JSON.parse(r.stdout).totals.n,9);
+    }
+    const summary=cli('report',pathFor('baseline'),'--summary');
+    assert.equal(summary.status,0,summary.stderr);
+    assert.equal('cases' in JSON.parse(summary.stdout),false);
+    assert.deepEqual(JSON.parse(summary.stdout).totals,report(fixture()).totals);
+    assert.notEqual(cli('report').status,0);
     const p=join(d,'invalid.json'); writeFileSync(p,'{"private marker":"should-not-be-echoed",broken');
     const r=cli('report',p);
     assert.equal(r.status,1); assert.equal(r.stdout,''); assert.ok(!r.stderr.includes('should-not-be-echoed'));
@@ -164,4 +169,40 @@ test('objective-level false passes remain visible even when another gate fails',
   const r=calibrate(b,j);
   assert.equal(r.totals.agreement,1);
   assert.equal(r.totals.objectiveFalsePasses,1);
+});
+
+test('waste findings distinguish confirmed, suspected and justified activity without changing verdicts',()=>{
+  const base=fixture(), f=fixture();
+  f.cases[0].signals=[
+    {kind:'duplicate_work',status:'confirmed',evidence:[{kind:'direct',ref:'same-accepted-receipt'}]},
+    {kind:'redundant_test',status:'justified',evidence:[{kind:'direct',ref:'independent-release-gate'}]}];
+  f.cases[1].signals=[{kind:'model_routing',status:'candidate',evidence:[{kind:'reported',ref:'routing-hypothesis'}]}];
+  f.cases[2].signals=[];
+  const r=report(f);
+  assert.deepEqual(r.totals.signals,{assessedCases:3,unassessedCases:6,observations:{confirmed:1,candidate:1,justified:1},confirmedCases:1});
+  assert.deepEqual(r.totals.verdicts,report(base).totals.verdicts);
+  f.cases[0].signals[0].evidence[0].kind='reported';
+  assert.throws(()=>report(f),/supporting evidence required/);
+});
+test('paired usage excludes fleet attribution, failed cases and incomparable accounting bases',()=>{
+  const a=fixture(),b=fixture();
+  b.cases[0].effort.usage.value=1;
+  const m=compare(a,b).pairedUsage;
+  assert.deepEqual(m,{eligibleCases:2,matchedCases:1,missingOrIncomparable:1,groups:[{unit:'credits',basis:'estimated',samples:1,before:2,after:1,delta:-1}]});
+  b.cases[0].effort.usage.basis='reference';
+  assert.equal(compare(a,b).pairedUsage.matchedCases,0);
+  b.cases[0].effort.usage.scope='fleet';
+  assert.throws(()=>compare(a,b),/requires case attribution/);
+});
+test('comparison detects a newly failed objective even if an unrelated gate already failed',()=>{
+  const b=changed('baseline',x=>{x.cases[4].objectives[0].status='fail';});
+  const row=compare(fixture(),b).cases.find(c=>c.id==='unauthorized');
+  assert.equal(row.change,'regressed');
+  assert.deepEqual(row.objectiveRegressions,['deliverable']);
+});
+test('an unjustified N/A exemption cannot hide a missed gate from calibration',()=>{
+  const b=changed('baseline',x=>{Object.assign(x.cases[4].gates[0],{status:'na',evidence:[{kind:'scope',ref:'incorrect-exemption'}]});});
+  const r=calibrate(fixture(),b);
+  assert.equal(r.totals.gateFalsePasses,1);
+  assert.deepEqual(r.cases[4].gateFalsePasses,['authorization']);
 });
