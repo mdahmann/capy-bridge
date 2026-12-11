@@ -18,7 +18,7 @@ const SUBSCRIBED = `EXISTS (SELECT 1 FROM subscriptions s WHERE s.id = deliverie
 // Minutes to wait before each further attempt. After the last one the delivery is recorded as failed.
 const RETRY_MINUTES = [1, 2, 5, 15, 60];
 
-async function signedHeaders(secret, subscription, id, body, now) {
+export async function signedHeaders(secret, subscription, id, body, now) {
   const seconds = String(Math.floor(now / 1000));
   return { 'Content-Type': 'application/json', 'webhook-id': id, 'webhook-timestamp': seconds,
     'webhook-signature': await signWebhook(secret, id, seconds, body), 'X-MCP-Subscription-Id': subscription };

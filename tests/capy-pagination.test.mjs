@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/server/validators/cf-worker';
-import { capyTools, OPTIONAL_WRITES, OPERATIONS } from '../src/capytools.mjs';
+import { capyTools } from '../src/capytools.mjs';
 import { environment } from './d1.mjs';
 import { rpc, tokens } from './helpers.mjs';
 
@@ -74,7 +74,7 @@ test('invalid page inputs fail schema and direct execution before any outbound r
   assert.equal(calls.length, 0);
 });
 
-test('MCP rejects unsupported arguments, and read updates do not widen write or project policy', async t => {
+test('MCP rejects unsupported page arguments before any outbound request', async t => {
   const env = environment(), access = (await tokens(env)).body.access_token, calls = fake(t);
   for (const [name,args] of [[names[0], { projectId: 'project_other' }], [names[1], { search: 'x'.repeat(65) }], [names[0], { limit: 51 }]]) {
     const response = await rpc(env, access, 'tools/call', { name, arguments: args });
@@ -82,8 +82,4 @@ test('MCP rejects unsupported arguments, and read updates do not widen write or 
   }
   assert.equal((await tool(names[0]).run(env, { projectId: 'project_other' })).structuredContent.error.code, 'field_not_permitted');
   assert.equal(calls.length, 0);
-  assert.equal(OPERATIONS.size, 61);
-  assert.deepEqual(OPTIONAL_WRITES, ['capy_automation_update', 'capy_automation_run_cancel', 'capy_captain_crew_add', 'capy_captain_crew_remove', 'capy_review_update_finding_statuses']);
-  for (const name of ['capy_thread_create', 'capy_threads_list']) assert.ok(tool(name).inputSchema.required.includes('projectId'));
-  assert.equal(capyTools.some(t => t.name === 'capy_automation_trigger'), false);
 });

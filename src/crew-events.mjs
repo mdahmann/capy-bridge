@@ -1,5 +1,6 @@
 // Each enrolled worker has one callback. Task text and worker capabilities never enter a webhook.
-import { boundedText, canonical, open, randomToken, seal, sha256hex, signingKey, signWebhook } from './crypto.mjs';
+import { boundedText, canonical, open, randomToken, seal, sha256hex, signingKey } from './crypto.mjs';
+import { post, signedHeaders } from './deliveries.mjs';
 import { activeCrewWorker, authenticateCrewWorker, CREW_LIMITS, CrewError, maintainCrew } from './crew.mjs';
 import { Refused } from './events.mjs';
 import { clientProfile } from './oauth.mjs';
@@ -52,11 +53,9 @@ const subscriptionId = async (grant, worker, callback) => 'crewsub_' + await sha
 
 async function verifyCallback(url, secret, id, now) {
   const challenge = randomToken(), eventId = 'verification_' + randomToken(18);
-  const body = JSON.stringify({ type: 'verification', challenge }), seconds = String(Math.floor(now / 1000));
+  const body = JSON.stringify({ type: 'verification', challenge });
   try {
-    const signature = await signWebhook(secret, eventId, seconds, body);
-    const response = await fetch(url, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10_000), body,
-      headers: { 'Content-Type': 'application/json', 'webhook-id': eventId, 'webhook-timestamp': seconds, 'webhook-signature': signature, 'X-MCP-Subscription-Id': id } });
+    const response = await post(url, secret, id, eventId, body, now);
     if (!response.ok) { await response.body?.cancel(); throw new Error(); }
     if (JSON.parse(await boundedText(response, 4096))?.challenge !== challenge) throw new Error();
   } catch { throw new Refused('challenge_failed', -32015); }
@@ -196,7 +195,7 @@ export async function deliverCrew(env, clock = () => Date.now()) {
         const secret = await open(snapshot.secret, env.SUBSCRIPTION_ENCRYPTION_KEY, item.sub_id);
         const body = JSON.stringify({ eventId: item.notification_id, name: CREW_EVENT, timestamp: new Date(snapshot.event_at).toISOString(),
           data: { worker_id: snapshot.worker_id, job_id: snapshot.job_id, kind: snapshot.kind, authority: 'notification_only_recheck_user_authorization' } });
-        const seconds = String(Math.floor(clock() / 1000)), signature = await signWebhook(secret, item.notification_id, seconds, body);
+        const headers = await signedHeaders(secret, item.sub_id, item.notification_id, body, clock());
         const checkedAt = clock();
         const authorized = await statement(env, `WITH eligible AS (${finalGuard})
           UPDATE crew_deliveries SET attempts = attempts + 1, last_attempt_at = ?, attempt_token = ?
@@ -210,9 +209,7 @@ export async function deliverCrew(env, clock = () => Date.now()) {
         // No awaited crypto or other operation between the final expiry check and starting fetch.
         if (authorized?.valid_until > clock() && identityEnabled(env)) {
           attempted = true; sent++;
-          const response = await fetch(snapshot.callback, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10_000), body,
-            headers: { 'Content-Type': 'application/json', 'webhook-id': item.notification_id, 'webhook-timestamp': seconds,
-              'webhook-signature': signature, 'X-MCP-Subscription-Id': item.sub_id } });
+          const response = await fetch(snapshot.callback, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10_000), body, headers });
           status = response.status;
           await response.body?.cancel();
         } else state = 'pending';

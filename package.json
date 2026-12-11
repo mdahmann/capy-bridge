@@ -8,7 +8,6 @@
     "contract": "node tools/contract/generate.mjs",
     "pretest": "node tools/contract/generate.mjs --verify",
     "pretest:serial": "node tools/contract/generate.mjs --verify",
-    "prebuild": "node tools/contract/generate.mjs --verify",
     "test": "node --test --test-concurrency=4 tests/*.test.mjs",
     "test:serial": "node --test --test-concurrency=1 tests/*.test.mjs",
     "build": "node build.mjs"

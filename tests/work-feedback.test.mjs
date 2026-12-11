@@ -8,19 +8,21 @@ import { position } from '../src/threads.mjs';
 import { identityEnabled } from '../src/identities.mjs';
 
 const proof = worker => ({ worker_id: worker.worker_id, worker_token: worker.worker_token });
-const subscribe = (env, conn, worker, suffix) => subscribeCrew(conn.resolved, conn.grant, { name: CREW_EVENT, arguments: proof(worker),
+const subscribe = (conn, worker, suffix) => subscribeCrew(conn.resolved, conn.grant, { name: CREW_EVENT, arguments: proof(worker),
   delivery: { mode: 'webhook', url: 'https://connectors.api.openai.com/callbacks/' + suffix, secret: SECRET } });
 async function setup(t) {
   const env = identityEnvironment(), f = fakeIdentityCapy(t);
   f.threads.set('thread_harbor', { projectId: HARBOR, messages: [] });
   const conn = await connection(env, 'tundra_crew'), a = await conn.worker('Research'), b = await conn.worker('Build');
   const resource = { resource_kind: 'thread', resource_id: 'thread_harbor' };
-  await conn.tool('bridge_owner_claim', { ...resource, ...proof(a) });
-  const sa = await subscribe(env, conn, a, 'research'), sb = await subscribe(env, conn, b, 'build');
+  const claimed = await conn.tool('bridge_owner_claim', { ...resource, ...proof(a) });
+  assert.equal(claimed.isError, undefined);
+  const sa = await subscribe(conn, a, 'research');
+  await subscribe(conn, b, 'build');
   const owner = await env.DB.prepare('SELECT * FROM ownership_resources WHERE resource_id=?').bind('thread_harbor').first();
   const when = owner.updated_at + 1;
   f.threads.get('thread_harbor').messages.push({ id: position(when), source: 'assistant', text: 'The change passed its test.', createdAt: new Date(when).toISOString() });
-  return { env, f, conn, a, b, resource, sa, sb };
+  return { env, f, conn, a, b, resource, sa };
 }
 
 test('ordinary Capy feedback reaches only its exact owner, is signed, and never completes a queue task', async t => {
@@ -60,11 +62,40 @@ test('subscription lapse holds feedback for its owner and explicit unsubscribe c
   await unsubscribeCrew(conn.resolved, conn.grant, { id: sa.id });
   assert.equal((await env.DB.prepare('SELECT state FROM work_feedback_deliveries').first()).state, 'cancelled');
   f.intercept(null);
-  await subscribe(env, conn, a, 'research');
+  await subscribe(conn, a, 'research');
   const before = f.callbacks.filter(x => x.body.name === CREW_EVENT).length;
   await deliverWorkFeedback(conn.resolved);
   assert.equal(f.callbacks.filter(x => x.body.name === CREW_EVENT).length, before);
 });
+
+for (const flag of ['false', undefined]) for (const state of ['pending', 'sending']) {
+  test(`unsubscribe cancels ${state} owner feedback with ownership flag ${flag ?? 'absent'}`, async t => {
+    const { env, f, conn, a, sa } = await setup(t);
+    await tickWorkFeedback(conn.resolved);
+    const before = f.callbacks.filter(c => c.body.name === CREW_EVENT).length;
+    assert.equal(before, 1);
+    await env.DB.prepare('UPDATE work_feedback_deliveries SET state=?,next_at=0,lease=?,lease_until=?')
+      .bind(state, state === 'sending' ? 'old-dispatch-lease' : null, Date.now() + 60_000).run();
+    if (flag === undefined) delete conn.resolved.OWNERSHIP_ENABLED;
+    else conn.resolved.OWNERSHIP_ENABLED = flag;
+
+    // An unrelated grant cannot turn a known subscription ID into cancellation authority.
+    await unsubscribeCrew(conn.resolved, 'unrelated-grant', { id: sa.id });
+    assert.equal((await env.DB.prepare('SELECT state FROM work_feedback_deliveries').first()).state, state);
+    await unsubscribeCrew(conn.resolved, conn.grant, { id: sa.id });
+    const cancelled = await env.DB.prepare('SELECT state,lease FROM work_feedback_deliveries').first();
+    assert.equal(cancelled.state, 'cancelled');
+    assert.equal(cancelled.lease, null);
+    assert.equal(await env.DB.prepare('SELECT id FROM crew_subscriptions WHERE id=?').bind(sa.id).first(), null);
+
+    conn.resolved.OWNERSHIP_ENABLED = 'true';
+    const renewed = await subscribe(conn, a, 'research');
+    assert.equal(renewed.id, sa.id);
+    await deliverWorkFeedback(conn.resolved);
+    assert.equal(f.callbacks.filter(c => c.body.name === CREW_EVENT).length, before);
+    assert.equal((await env.DB.prepare('SELECT state FROM work_feedback_deliveries').first()).state, 'cancelled');
+  });
+}
 
 test('handoff makes an old feedback receipt unreadable and prevents a queued old-owner wake', async t => {
   const { env, f, conn, a, b, resource } = await setup(t);
@@ -191,7 +222,7 @@ test('a bounded issue history larger than 200 comments stays quiet after inbox r
   const env = identityEnvironment(), f = fakeIdentityCapy(t), conn = await connection(env, 'tundra_crew'), a = await conn.worker('Lead');
   f.comments.set('HBR-1', { id: 'issue_one', projectId: HARBOR, comments: [] });
   await conn.tool('bridge_owner_claim', { resource_kind: 'issue', resource_id: 'HBR-1', ...proof(a) });
-  await subscribe(env, conn, a, 'issue-owner');
+  await subscribe(conn, a, 'issue-owner');
   const owner = await env.DB.prepare('SELECT updated_at FROM ownership_resources').first();
   f.comments.get('HBR-1').comments = Array.from({ length: 300 }, (_, i) => ({ id: 'comment_' + i, body: 'Feedback ' + i,
     author: { kind: 'thread', id: 'captain_one' }, createdAt: new Date(owner.updated_at + i + 1).toISOString() }));

@@ -26,8 +26,9 @@ export async function resolveWorkResource(env, value) {
   return { kind: value.kind, id: row.id, ref: value.kind === 'issue' ? row.code : row.id, project_id: project };
 }
 
-// There is no trustworthy project boundary on these public operations. They remain available
-// to an all-project principal; a restricted identity gets only surfaces that can be checked.
+// There is no trustworthy project boundary on these public operations, including the
+// untyped thread/PR refs used by issues.link/unlink. They remain available to an all-project
+// principal; a restricted identity gets only surfaces that can be checked.
 const UNSCOPED = new Set(['folders.list', 'folders.threads', 'folders.file', 'folders.unfile',
   'users.list', 'reviews.round', 'reviews.pull', 'reviews.updateFindingStatuses',
   'tasks.get', 'tasks.messages', 'subagents.get', 'subagents.messages', 'captains.digest',
@@ -66,9 +67,6 @@ export async function authorizeCapyOperation(env, operation, input) {
     const automation = await capy(env, '/automations/' + args.automationId);
     requireProject(env, automation.projectId);
   }
-  // A thread/PR relation can expose or mutate a second resource. The current untyped ref
-  // contract does not prove its project, so restricted identities cannot link through it.
-  if (restricted && ['issues.link', 'issues.unlink'].includes(operation)) refuse('operation_not_project_scoped');
   return { args, resources: [...new Map(resources.map(r => [r.kind + ':' + r.id, r])).values()] };
 }
 

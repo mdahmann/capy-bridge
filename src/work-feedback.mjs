@@ -1,7 +1,8 @@
 // Feedback follows a persistent resource owner to its exact verified worker callback.
 // It does not turn a Capy reply into a completed queue job or transfer responsibility.
 import { capy, CapyError } from './capy.mjs';
-import { canonical, open, randomToken, sha256hex, signWebhook } from './crypto.mjs';
+import { canonical, open, randomToken, sha256hex } from './crypto.mjs';
+import { signedHeaders } from './deliveries.mjs';
 import { authenticateCrewWorker } from './crew.mjs';
 import { identityEnabled, identityId, projectAllowed } from './identities.mjs';
 import { isBridgeAuthored } from './bridge-authors.mjs';
@@ -159,7 +160,7 @@ export async function deliverWorkFeedback(env) {
         const secret = await open(snapshot.secret, env.SUBSCRIPTION_ENCRYPTION_KEY, item.sub_id);
         const body = JSON.stringify({ eventId: snapshot.id, name: 'capy.worker.activity', timestamp: new Date(snapshot.created_at).toISOString(),
           data: { worker_id: snapshot.worker_id, notification_id: snapshot.id, kind: 'work_feedback', authority: AUTHORITY } });
-        const seconds = String(Math.floor(Date.now() / 1000)), signature = await signWebhook(secret, snapshot.id, seconds, body), checked = Date.now();
+        const headers = await signedHeaders(secret, item.sub_id, snapshot.id, body, Date.now()), checked = Date.now();
         const fence = await sql(env, `WITH eligible AS (${finalGuard})
           UPDATE work_feedback_deliveries SET attempts=attempts+1,updated_at=?,last_attempt_at=?,attempt_token=? WHERE notification_id=? AND sub_id=? AND state='sending'
             AND lease=? AND (SELECT valid_until FROM eligible)>?
@@ -171,9 +172,7 @@ export async function deliverWorkFeedback(env) {
         reservedAttempt = !!fence;
         if (fence && fence.valid_until > Date.now() && enabled(env)) {
           attempted = true; attempts = fence.attempts; sent++;
-          const response = await fetch(snapshot.callback, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10_000), body,
-            headers: { 'Content-Type': 'application/json', 'webhook-id': snapshot.id, 'webhook-timestamp': seconds,
-              'webhook-signature': signature, 'X-MCP-Subscription-Id': item.sub_id } });
+          const response = await fetch(snapshot.callback, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10_000), body, headers });
           status = response.status; await response.body?.cancel();
         } else state = 'pending';
       } catch (error) { state = !attempted && error instanceof CapyError && [403, 404].includes(error.status) ? 'cancelled' : 'pending'; }

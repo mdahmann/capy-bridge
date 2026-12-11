@@ -30,7 +30,7 @@ test('package metadata pins exact versions and runs no install script', () => {
   const pkg = JSON.parse(text('package.json'));
   for (const version of Object.values({ ...pkg.dependencies, ...pkg.devDependencies })) assert.match(version, /^\d+\.\d+\.\d+$/);
   for (const name of ['preinstall', 'install', 'postinstall', 'prepare']) assert.equal(name in pkg.scripts, false);
-  // The steps that run before tests and builds only check a local file; none of them can download.
-  for (const name of ['pretest', 'pretest:serial', 'prebuild']) assert.equal(pkg.scripts[name], 'node tools/contract/generate.mjs --verify');
+  // Test hooks only check a local file; build.mjs verifies it before bundling.
+  for (const name of ['pretest', 'pretest:serial']) assert.equal(pkg.scripts[name], 'node tools/contract/generate.mjs --verify');
   for (const script of Object.values(pkg.scripts)) assert.equal(script.includes('--fetch'), false);
 });

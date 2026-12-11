@@ -17,12 +17,12 @@ async function setup(t) {
   const stored = () => ({ ...env.DB.raw.prepare('SELECT expires_at,token_hash,revoked_at FROM crew_workers WHERE id=?').get(worker.worker_id) });
   return { env, clock, start, worker, stored };
 }
-function beforeUpdate(env, action) {
+function beforeUpdate(env, action, prefix = 'UPDATE crew_workers SET expires_at') {
   const prepare = env.DB.prepare.bind(env.DB);
   let calls = 0;
   env.DB.prepare = sql => {
     const decorate = statement => ({ ...statement, bind: (...values) => decorate(statement.bind(...values)), run: async () => {
-      if (/^UPDATE crew_workers SET expires_at/.test(sql)) { calls++; action(); }
+      if (sql.startsWith(prefix)) { calls++; action(); }
       return statement.run();
     } });
     return decorate(prepare(sql));
@@ -86,19 +86,11 @@ for (const boundary of ['lease', 'worker', 'requester', 'grant', 'job']) {
     if (boundary === 'grant') f.env.DB.raw.prepare('UPDATE oauth_tokens SET expires_at=? WHERE grant_id=?').run(f.start + 100, GRANT);
     if (boundary === 'job') f.env.DB.raw.prepare('UPDATE crew_jobs SET expires_at=? WHERE id=?').run(f.start + 100, job.job_id);
     const snapshot = () => ({ ...f.env.DB.raw.prepare('SELECT lease_until,updated_at,state,attempts FROM crew_jobs WHERE id=?').get(job.job_id) });
-    const original = snapshot(), prepare = f.env.DB.prepare.bind(f.env.DB);
-    let calls = 0;
-    f.env.DB.prepare = sql => {
-      const decorate = statement => ({ ...statement, bind: (...values) => decorate(statement.bind(...values)), run: async () => {
-        if (/^UPDATE crew_jobs SET lease_until/.test(sql)) { calls++; f.clock.now = f.start + 101; }
-        return statement.run();
-      } });
-      return decorate(prepare(sql));
-    };
-    const outcome = await renewCrewLease(f.env, GRANT, { worker_id: f.worker.worker_id, worker_token: f.worker.worker_token,
-      job_id: job.job_id, lease_token: lease.lease_token, lease_seconds: 900 }).then(value => ({ value }), error => ({ error }));
-    assert.equal(calls, 1);
+    const original = snapshot();
+    const calls = beforeUpdate(f.env, () => { f.clock.now = f.start + 101; }, 'UPDATE crew_jobs SET lease_until');
+    await assert.rejects(renewCrewLease(f.env, GRANT, { worker_id: f.worker.worker_id, worker_token: f.worker.worker_token,
+      job_id: job.job_id, lease_token: lease.lease_token, lease_seconds: 900 }), error => error.reason === 'lease_unavailable');
+    assert.equal(calls(), 1);
     assert.deepEqual(snapshot(), original, 'a deadline refusal must not hide a committed lease change');
-    assert.equal(outcome.error?.reason, 'lease_unavailable');
   });
 }
