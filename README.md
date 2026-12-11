@@ -11,11 +11,18 @@ Connect ChatGPT and compatible AI assistants to your Capy projects, issues and c
 - Read issues, project context, notes in threads and captain updates.
 - Draft a brief, hand it to a captain and check what happened.
 - Get a second opinion on work or review a captain's workflow.
+- Evaluate agent outcomes, find recurring failures, and test targeted improvements.
 - Use a personal Dot with its own Capy account; optional event notifications are experimental.
 
 Try asking:
 
 > Review my captain's recent work. What needs my attention, and what could we improve? Don't change anything.
+
+## Evaluate and improve your agents
+
+> Evaluate my captain’s last 20 tasks. Which outcomes were actually verified, what keeps going wrong, and what small changes should we test? Read-only.
+
+Use the [agent evaluation workflow](docs/agent-evals.md) to separate execution status from completed objectives, inspect evidence and compare matched tests before and after changes. The optional offline reducer aggregates adjudicated evidence; it does not run models or certify agent reliability.
 
 ## Quickstart
 
@@ -32,7 +39,7 @@ Follow [INSTALL.md](INSTALL.md) for Worker, D1, Access approval and client confi
 
 ## For agents
 
-[AGENTS.md](AGENTS.md) explains workflows and boundaries. [Optional skills](skills/README.md) cover captain review, handoffs, progress and release checks. [Example prompts](docs/guide-run-captains-from-chatgpt.md) show how to use them. Skills grant no additional permissions.
+[AGENTS.md](AGENTS.md) explains workflows and boundaries. [Optional skills](skills/README.md) cover captain review, handoffs, progress, release checks, agent evaluations and learning loops. [Example prompts](docs/guide-run-captains-from-chatgpt.md) show how to use them. Skills grant no additional permissions.
 
 ## Permissions
 

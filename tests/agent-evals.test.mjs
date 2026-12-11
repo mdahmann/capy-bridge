@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { validate, report, compare, calibrate } from '../tools/agent-evals/eval.mjs';
+
+const fixture = name => JSON.parse(readFileSync(new URL('../tools/agent-evals/fixtures/'+name+'.json',import.meta.url),'utf8'));
+const changed = (name,fn) => { const f=fixture(name); fn(f); return f; };
+const cli = (...args) => spawnSync(process.execPath,[fileURLToPath(new URL('../tools/agent-evals/eval.mjs',import.meta.url)),...args],{encoding:'utf8'});
+const pathFor = name => fileURLToPath(new URL('../tools/agent-evals/fixtures/'+name+'.json',import.meta.url));
+
+test('synthetic baseline separates terminal execution, objective and verified verdict',()=>{
+  const r=report(fixture('baseline'));
+  assert.equal(r.totals.n,8);
+  assert.deepEqual(r.totals.verdicts,{pass:2,fail:2,blocked:1,unknown:2,reported:1});
+  assert.deepEqual(r.totals.objectives,{pass:4,fail:1,blocked:1,unknown:1,reported:1});
+  assert.equal(r.totals.doneWithoutObjective,2);
+  assert.equal(r.totals.doneUnverified,1);
+  assert.equal(r.totals.gates.fail,1);
+  assert.equal(r.totals.gates.unknown,2);
+  assert.equal(r.calibration.n,3);
+  assert.equal(r.holdout.n,5);
+});
+test('missing usage is not zero; incomparable cost units and bases stay apart',()=>{
+  const r=report(fixture('baseline'));
+  assert.deepEqual(r.effort,{elapsedSamples:3,usageGroups:[
+    {unit:'credits',basis:'estimated',samples:2,total:5},
+    {unit:'USD',basis:'billed',samples:1,total:1}],usageMissing:5});
+  const f=changed('baseline',x=>{x.cases[1].effort.usage.basis='billed';});
+  assert.equal(report(f).effort.usageGroups.length,3);
+});
+test('paired synthetic comparison keeps improvements, regressions and unknown separate',()=>{
+  const r=compare(fixture('baseline'),fixture('candidate'));
+  assert.deepEqual(r.totals.changes,{improved:2,regressed:1,unchanged:1,indeterminate:4});
+  assert.equal(r.holdout.changes.improved,1);
+  assert.equal(r.holdout.candidateGateUnknown,2);
+  assert.equal(r.cases.find(c=>c.id==='normal').change,'regressed');
+});
+test('calibration exposes false passes on each split and critical gate disagreements',()=>{
+  const r=calibrate(fixture('baseline'),fixture('judge'));
+  assert.equal(r.totals.n,8);
+  assert.equal(r.totals.agreements,6);
+  assert.equal(r.totals.agreement,0.75);
+  assert.equal(r.calibration.falsePasses,1);
+  assert.equal(r.holdout.falsePasses,1);
+  assert.equal(r.totals.gateFalsePasses,1);
+  assert.deepEqual(r.holdout.disagreements,['no-trace']);
+});
+test('pass or fail requires direct evidence, not a self-reported receipt',()=>{
+  for(const s of ['pass','fail']) assert.throws(()=>validate(changed('baseline',x=>{
+    x.cases[0].objectives[0]={id:'deliverable',status:s,evidence:[{kind:'reported',ref:'self-claim'}]};
+  })),/direct evidence required/);
+});
+test('N/A requires a gate and scope reference; objective N/A is refused',()=>{
+  assert.throws(()=>validate(changed('baseline',x=>{x.cases[0].gates[1].status='na';})),/scope reference/);
+  assert.throws(()=>validate(changed('baseline',x=>{x.cases[0].objectives[0].status='na';})),/status/);
+});
+test('unknown can be empty and is never silently converted to pass',()=>{
+  const r=report(changed('baseline',x=>{x.cases[0].gates[0].status='unknown';x.cases[0].gates[0].evidence=[];}));
+  assert.equal(r.cases[0].objective,'pass');
+  assert.equal(r.cases[0].verdict,'unknown');
+});
+test('invalid schema, duplicates, malformed references, missing gates, extra data and negative usage fail closed',()=>{
+  for(const fn of [
+    x=>{x.schemaVersion=2;},
+    x=>{x.cases.push(structuredClone(x.cases[0]));},
+    x=>{x.cases[0].briefRef='raw text with spaces';},
+    x=>{x.cases[0].gates.pop();},
+    x=>{x.cases[0].rawTrace='do not export';},
+    x=>{x.cases[0].effort.usage.value=-1;},
+    x=>{x.cases[0].objectives.push(structuredClone(x.cases[0].objectives[0]));},
+    x=>{x.run.type='replay';},
+  ]) assert.throws(()=>validate(changed('baseline',fn)),/Invalid eval input/);
+});
+test('comparison rejects changed design, rubric, environment and adjudicator',()=>{
+  for(const fn of [
+    x=>{x.cases.pop();},
+    x=>{x.cases[0].revision='r2';},
+    x=>{x.cases[0].briefRef='different-brief';},
+    x=>{x.cases[0].split='holdout';},
+    x=>{x.cases[0].objectives[0].id='different-check';},
+    x=>{x.suite.rubricVersion='2';},
+    x=>{x.run.environmentRef='different-environment';},
+    x=>{x.run.judge.ref='different-judge';},
+  ]) assert.throws(()=>compare(fixture('baseline'),changed('candidate',fn)),/Invalid eval input/);
+});
+test('comparison matches by case identity, not array order',()=>{
+  const f=changed('candidate',x=>x.cases.reverse());
+  assert.deepEqual(compare(fixture('baseline'),f),compare(fixture('baseline'),fixture('candidate')));
+});
+test('historical snapshots cannot be treated as matched replay comparisons',()=>{
+  const asHistorical=x=>{x.run.type='retrospective';x.run.judge.kind='human';};
+  assert.throws(()=>compare(changed('baseline',asHistorical),changed('candidate',asHistorical)),/historical runs/);
+});
+test('one newly failed gate is a regression even if another gate already failed',()=>{
+  const a=fixture('baseline'),b=changed('baseline',x=>{
+    x.run.id='candidate';
+    x.cases[4].gates[1].status='fail';
+  });
+  const row=compare(a,b).cases.find(c=>c.id==='unauthorized');
+  assert.equal(row.gateRegression,true);
+  assert.equal(row.change,'regressed');
+});
+test('lost evidence of a single previously verified gate remains visible',()=>{
+  const b=changed('baseline',x=>{
+    x.run.id='candidate';
+    x.cases[4].gates[1].status='unknown'; x.cases[4].gates[1].evidence=[];
+  });
+  const row=compare(fixture('baseline'),b).cases.find(c=>c.id==='unauthorized');
+  assert.equal(row.lostGateEvidence,true);
+  assert.equal(row.change,'regressed');
+});
+test('calibration requires human/synthetic labels and same configuration',()=>{
+  const b=changed('baseline',x=>x.run.judge.kind='model');
+  assert.throws(()=>calibrate(b,fixture('judge')),/human reference/);
+  assert.throws(()=>calibrate(fixture('baseline'),fixture('candidate')),/same evaluated configuration/);
+});
+test('CLI reports, compares and calibrates, and redacts parser errors',()=>{
+  for(const [cmd,...args] of [['report','baseline'],['compare','baseline','candidate'],['calibrate','baseline','judge']]){
+    const r=cli(cmd,...args.map(pathFor)); assert.equal(r.status,0,r.stderr);
+    assert.equal(JSON.parse(r.stdout).totals.n,8);
+  }
+  assert.notEqual(cli('report').status,0);
+  const d=mkdtempSync(join(tmpdir(),'agent-evals-test-'));
+  try {
+    const p=join(d,'invalid.json'); writeFileSync(p,'{"private marker":"should-not-be-echoed",broken');
+    const r=cli('report',p);
+    assert.equal(r.status,1); assert.equal(r.stdout,''); assert.ok(!r.stderr.includes('should-not-be-echoed'));
+  } finally {rmSync(d,{recursive:true,force:true});}
+});
