@@ -2,3 +2,6 @@ operation_id,field,rule
 threads.list,projectId,require
 threads.create,projectId,require
 threads.create,captainId,deny
+threads.create,dock,deny
+automations.create,dock,deny
+automations.update,dock,deny

@@ -53,5 +53,19 @@ test('operations the description added are not offered by being published', asyn
   }
   assert.equal(w.sent.length, 0);
   const rows = readFileSync(new URL('../contracts/field-policy.csv', import.meta.url), 'utf8').trim().split('\n').slice(1);
-  assert.deepEqual(rows, ['threads.list,projectId,require', 'threads.create,projectId,require', 'threads.create,captainId,deny']);
+  assert.deepEqual(rows, ['threads.list,projectId,require', 'threads.create,projectId,require', 'threads.create,captainId,deny',
+    'threads.create,dock,deny', 'automations.create,dock,deny', 'automations.update,dock,deny']);
+});
+
+test('the operation that lists docks is not offered, and where work runs cannot be chosen through any tool', async t => {
+  for (const settings of [{}, { CAPY_OPTIONAL_WRITES: OPTIONAL_WRITES.join(',') }]) {
+    const w = await connected(t, settings), tools = await w.tools();
+    assert.equal(tools.some(tool => /dock/i.test(tool.name)), false);
+    assert.deepEqual(tools.filter(tool => Object.keys(tool.inputSchema.properties ?? {}).some(field => /dock/i.test(field))).map(tool => tool.name), []);
+    assert.notDeepEqual(refusal(await w.call('capy_docks_list', {})), ['accepted']);
+    assert.notDeepEqual(refusal(await w.call('capy_thread_create', { requestId: 'request-1', projectId: 'project_1', message: 'hello', dock: 'dock_1' })), ['accepted']);
+    assert.equal(w.sent.length, 0);
+    assert.deepEqual(refusal(await w.call('capy_thread_create', { requestId: 'request-1', projectId: 'project_1', message: 'hello' })), ['accepted']);
+    assert.equal(w.sent.length, 1);
+  }
 });

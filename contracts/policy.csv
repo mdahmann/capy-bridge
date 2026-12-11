@@ -120,3 +120,4 @@ reviews.pull,capy_review_pull,read,global
 reviews.updateFindingStatuses,capy_review_update_finding_statuses,write,global
 threads.attachProject,capy_thread_project_attach,destructive-admin,thread
 threads.detachProject,capy_thread_project_detach,destructive-admin,thread
+docks.list,capy_docks_list,read,global

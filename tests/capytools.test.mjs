@@ -244,7 +244,7 @@ test('every operation off the list is refused by name, whatever its method, and 
     'captains.addCrew', 'captains.removeCrew', 'reviews.updateFindingStatuses'];
   const w = await bridge(t), offList = contract.operations.filter(op => !KEPT.includes(op.operation_id)), ids = offList.map(op => op.operation_id);
   const off = offList.filter(op => !REVIEWED.includes(op.operation_id));
-  assert.deepEqual([contract.operations.length, offList.length, off.length], [121, 60, 51]);
+  assert.deepEqual([contract.operations.length, offList.length, off.length], [122, 61, 52]);
   for (const id of REVIEWED) assert.ok(ids.includes(id), id);
   for (const id of ['automations.trigger', 'automations.rotateWebhook', 'threads.attachProject', 'threads.detachProject']) assert.ok(off.some(op => op.operation_id === id), id);
   assert.deepEqual([...new Set(off.map(op => op.method))].sort(), ['DELETE', 'GET', 'PATCH', 'POST', 'PUT']);

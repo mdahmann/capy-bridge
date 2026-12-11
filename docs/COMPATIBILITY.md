@@ -1,8 +1,18 @@
 # Compatibility notes
 
+## Against the API description fetched 2026-12-11
+
+This release is built from that description. Compared with builds made from the 2026-12-09 description:
+
+- No tool was added or removed, and no tool gained or lost an input field or a required field.
+- The description's new operation that lists docks is not offered. It has a row in `contracts/policy.csv` only because every operation must have one; it is not on the Worker's allowlist and is refused by name.
+- The description's new `dock` field, which chooses where a thread or automation runs, is removed by `contracts/field-policy.csv`. `capy_thread_create` refuses a call that carries it before anything is sent to Capy.
+- Three error tags about docks that Capy may now return are passed through like its other error tags.
+- A release pinned to the 2026-12-09 description, v0.1.0 included, can no longer be installed with `--fetch`, because Capy no longer publishes that description.
+
 ## Against the API description published 2026-12-09
 
-This release is built from that description. Compared with builds made from the 2026-11-11 description:
+v0.1.0 was built from that description. Compared with builds made from the 2026-11-11 description:
 
 - `capy_issue_update`: `dueAt` and `parent` accept a string only. `null` was accepted before and is now refused before the request is sent, so a due date or parent cannot be cleared through this tool. This follows the published description; it is recorded here as a known narrowing, not a new capability.
 - Message and event identifiers are accepted at 13 to 26 characters, where exactly 26 were required.
