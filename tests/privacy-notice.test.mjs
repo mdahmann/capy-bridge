@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { environment } from './d1.mjs';
-import { call, signIn } from './helpers.mjs';
+import { signIn } from './helpers.mjs';
 import { privacyNotice } from '../src/oauth.mjs';
 
 const NOTICE = 'https://operator.example/privacy', NONE = 'The operator has not published a privacy notice for this connector.';
@@ -11,6 +11,9 @@ const LINK = '<a href="https://operator.example/privacy" rel="noopener noreferre
 test('the sign-in page shows the notice and the operator\'s link above the pairing code, before any approval', async () => {
   const env = { ...environment(), PRIVACY_NOTICE_URL: NOTICE, OPERATOR_CONTACT: 'Example Operator, ops@operator.example' }, s = await signIn(env);
   assert.ok(s.html.includes(LINK));
+  assert.equal(s.headers.get('Content-Security-Policy'), "default-src 'none'; form-action 'self'");
+  assert.equal(s.headers.get('Referrer-Policy'), 'no-referrer');
+  assert.equal(s.headers.get('Cache-Control'), 'no-store');
   assert.ok(s.html.includes('run by its operator (Example Operator, ops@operator.example), not by Capy or by the app you are connecting'));
   assert.ok(s.html.includes('read and change Capy data'));
   // The page does not pretend to come first: it says what starting the sign-in already stored.
@@ -45,14 +48,4 @@ test('operator text and addresses cannot inject markup', () => {
   assert.ok(line.includes('(&lt;img src=x onerror=1&gt; &amp; &quot;Ops&quot;)'));
   assert.equal((line.match(/<a /g) ?? []).length, 1);
   for (const contact of ['x'.repeat(201), 'two\nlines', '', 5]) assert.ok(privacyNotice({ OPERATOR_CONTACT: contact }).includes('run by its operator, not by Capy'));
-});
-
-test('the notice changes no header and stores nothing', async () => {
-  const env = { ...environment(), PRIVACY_NOTICE_URL: NOTICE };
-  const client = (await (await call(env, '/register', { method: 'POST', body: JSON.stringify({ redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'] }) })).json()).client_id;
-  const response = await call(env, '/authorize?' + new URLSearchParams({ response_type: 'code', client_id: client, redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
-    code_challenge: 'A'.repeat(43), code_challenge_method: 'S256' }));
-  assert.equal(response.headers.get('Content-Security-Policy'), "default-src 'none'; form-action 'self'");
-  assert.equal(response.headers.get('Referrer-Policy'), 'no-referrer');
-  assert.equal(response.headers.get('Cache-Control'), 'no-store');
 });

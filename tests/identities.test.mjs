@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { environment } from './d1.mjs';
-import { call, ORIGIN, REDIRECT, signIn } from './helpers.mjs';
+import { approvedCode, call, ORIGIN, REDIRECT, signIn } from './helpers.mjs';
 import { allIdentityEnvironments, approveIdentity, identityEnabled, identityId, projectAllowed,
   resolveIdentityEnvironment, resolveProfile } from '../src/identities.mjs';
 import { grantOf } from '../src/oauth.mjs';
@@ -29,13 +29,6 @@ function seed(env, grant, id = 'legacy', expires = Date.now() + 60_000) {
   if (id !== null) env.DB.raw.prepare('INSERT INTO oauth_grant_identities (grant_id,identity_id,approved_at) VALUES (?,?,1)').run(grant, id);
 }
 const change = (env, mutate) => { const entries = JSON.parse(env.BRIDGE_IDENTITIES_JSON); mutate(entries); env.BRIDGE_IDENTITIES_JSON = JSON.stringify(entries); };
-async function approvedCode(env, identity = 'legacy') {
-  const request = await signIn(env);
-  assert.equal(await approveIdentity(env, request.pairing, identity), true);
-  const response = await call(env, '/authorize/continue?request=' + request.request, { headers: { Cookie: request.cookie } });
-  assert.equal(response.status, 302);
-  return { ...request, code: new URL(response.headers.get('Location')).searchParams.get('code') };
-}
 const exchange = (env, s, extra = {}) => call(env, '/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code',
   code: s.code, code_verifier: s.verifier, client_id: s.clientId, redirect_uri: REDIRECT, ...extra }) });
 const refresh = (env, s, body, extra = {}) => call(env, '/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token',

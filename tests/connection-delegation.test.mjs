@@ -53,6 +53,14 @@ const enqueue = (conn, lead, target, key = 'task-1', extra = {}) => conn.tool('b
   ...identity(lead), target_worker_id: target.worker_id, request_id: key,
   prompt: 'A synthetic connection-delegation acceptance check.', ...extra,
 });
+
+async function delegatedJob(t) {
+  const f = await setup(t);
+  ok(await delegate(f.conn, f.target));
+  const job = ok(await enqueue(f.conn, f.lead, f.target));
+  return { ...f, job };
+}
+
 const claim = (conn, worker, job, key = 'claim-1', extra = {}) => conn.tool('bridge_connection_task_claim', {
   worker_id: worker.worker_id, job_id: job.job_id, request_id: key, lease_seconds: 300, ...extra,
 });
@@ -165,9 +173,7 @@ test('enqueue permission is restricted to explicit live same-grant targets and r
 });
 
 test('a separate OAuth grant cannot use a delegation even for the same approved identity', async t => {
-  const { env, conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target));
+  const { env, conn, target, job } = await delegatedJob(t);
   for (const identityId of ['tundra_crew', 'legacy', 'kiwi_crew']) {
     const stranger = await connection(env, identityId);
     failed(await stranger.tool('bridge_connection_task_get', { worker_id: target.worker_id, job_id: job.job_id }));
@@ -178,9 +184,7 @@ test('a separate OAuth grant cannot use a delegation even for the same approved 
 });
 
 test('delegated and capability claims race on one job and exactly one attempt wins', async t => {
-  const { env, conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target));
+  const { env, conn, target, job } = await delegatedJob(t);
   const calls = Array.from({ length: 5 }, (_, i) => claim(conn, target, job, `claim-race-${i}`));
   calls.push(conn.tool('bridge_task_claim', { ...identity(target), job_id: job.job_id }));
   const results = await Promise.all(calls);
@@ -191,9 +195,7 @@ test('delegated and capability claims race on one job and exactly one attempt wi
 });
 
 test('lost claim responses retry the same receipt and reject changed request inputs', async t => {
-  const { env, conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target));
+  const { env, conn, lead, target, job } = await delegatedJob(t);
   const first = ok(await claim(conn, target, job));
   assert.equal(first.duplicate, false);
   assert.equal(first.claim_disposition, 'admitted');
@@ -212,9 +214,7 @@ test('lost claim responses retry the same receipt and reject changed request inp
 });
 
 test('simultaneous retries of one claim admit one attempt and explicitly label every other response a receipt replay', async t => {
-  const { env, conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target));
+  const { env, conn, target, job } = await delegatedJob(t);
   const replies = await Promise.all(Array.from({ length: 5 }, () => claim(conn, target, job, 'one-execution-attempt').then(ok)));
   assert.equal(replies.filter(reply => reply.duplicate === false && reply.claim_disposition === 'admitted').length, 1);
   assert.equal(replies.filter(reply => reply.duplicate === true && reply.claim_disposition === 'retry_receipt').length, 4);
@@ -224,9 +224,7 @@ test('simultaneous retries of one claim admit one attempt and explicitly label e
 });
 
 test('completion needs the exact lease; identical retries converge and changed results fail', async t => {
-  const { env, conn, lead, target, other } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target));
+  const { env, conn, target, other, job } = await delegatedJob(t);
   const lease = ok(await claim(conn, target, job));
   failed(await complete(conn, target, job, { lease_token: other.worker_token }));
   failed(await conn.tool('bridge_connection_task_complete', { worker_id: target.worker_id, job_id: job.job_id, result: 'No lease' }));
@@ -239,9 +237,7 @@ test('completion needs the exact lease; identical retries converge and changed r
 });
 
 test('revoking connection delegation immediately stops queue access without revoking the protected worker', async t => {
-  const { conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target));
+  const { conn, lead, target, job } = await delegatedJob(t);
   const lease = ok(await claim(conn, target, job));
   failed(await conn.tool('bridge_worker_revoke_connection_delegation', { worker_id: target.worker_id, worker_token: lead.worker_token }));
   ok(await conn.tool('bridge_worker_revoke_connection_delegation', identity(target)));
@@ -324,9 +320,7 @@ test('delegation expiry is bounded by enrollment and OAuth lifetime without exte
 });
 
 test('expired delegated leases cannot complete a later attempt or replay a lost-response receipt', async t => {
-  const { env, conn, clock, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target));
+  const { env, conn, clock, target, job } = await delegatedJob(t);
   const first = ok(await claim(conn, target, job, 'claim-first', { lease_seconds: 30 }));
   clock.now += 30_001;
   await maintainCrew(env, clock.now);
@@ -341,9 +335,8 @@ test('expired delegated leases cannot complete a later attempt or replay a lost-
 
 for (const boundary of ['delegation', 'worker', 'grant', 'job']) {
   test(`${boundary} expiry while a delegated claim waits is checked at database execution`, async t => {
-    const { env, conn, clock, lead, target } = await setup(t);
-    ok(await delegate(conn, target));
-    const job = ok(await enqueue(conn, lead, target)), deadline = clock.now + 1000;
+    const { env, conn, clock, target, job } = await delegatedJob(t);
+    const deadline = clock.now + 1000;
     if (boundary === 'delegation') env.DB.raw.prepare('UPDATE crew_connection_delegations SET expires_at=? WHERE worker_id=?').run(deadline, target.worker_id);
     if (boundary === 'worker') env.DB.raw.prepare('UPDATE crew_workers SET expires_at=? WHERE id=?').run(deadline, target.worker_id);
     if (boundary === 'grant') env.DB.raw.prepare('UPDATE oauth_tokens SET expires_at=? WHERE grant_id=?').run(deadline, conn.grant);
@@ -366,9 +359,8 @@ for (const boundary of ['delegation', 'worker', 'grant', 'job']) {
 
 for (const change of ['delegation revoked', 'delegation replaced', 'worker revoked', 'worker token changed', 'grant revoked']) {
   test(`${change} after preflight prevents the delegated claim from committing`, async t => {
-    const { env, conn, clock, lead, target } = await setup(t);
-    ok(await delegate(conn, target));
-    const job = ok(await enqueue(conn, lead, target)), batch = env.DB.batch;
+    const { env, conn, clock, target, job } = await delegatedJob(t);
+    const batch = env.DB.batch;
     let changed = false;
     env.DB.batch = async statements => {
       if (!changed) {
@@ -389,9 +381,8 @@ for (const change of ['delegation revoked', 'delegation replaced', 'worker revok
 }
 
 test('delegation revoked during completion preflight cannot commit a result or outbox notification', async t => {
-  const { env, conn, clock, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target)), lease = ok(await claim(conn, target, job));
+  const { env, conn, clock, target, job } = await delegatedJob(t);
+  const lease = ok(await claim(conn, target, job));
   const batch = env.DB.batch;
   env.DB.batch = async statements => {
     env.DB.raw.prepare('UPDATE crew_connection_delegations SET revoked_at=? WHERE worker_id=?').run(clock.now, target.worker_id);
@@ -404,9 +395,8 @@ test('delegation revoked during completion preflight cannot commit a result or o
 });
 
 test('delegation expiry between claim receipt insertion and job update rolls back the whole claim', async t => {
-  const { env, conn, clock, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target)), deadline = clock.now + 1000;
+  const { env, conn, clock, target, job } = await delegatedJob(t);
+  const deadline = clock.now + 1000;
   env.DB.raw.prepare('UPDATE crew_connection_delegations SET expires_at=? WHERE worker_id=?').run(deadline, target.worker_id);
   clock.now = deadline - 1;
   const batch = env.DB.batch;
@@ -426,9 +416,8 @@ test('delegation expiry between claim receipt insertion and job update rolls bac
 });
 
 test('delegation expiry between result update and outbox insertion cannot leave a completed task without its notification', async t => {
-  const { env, conn, clock, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target)), lease = ok(await claim(conn, target, job)), deadline = clock.now + 1000;
+  const { env, conn, clock, target, job } = await delegatedJob(t);
+  const lease = ok(await claim(conn, target, job)), deadline = clock.now + 1000;
   env.DB.raw.prepare('UPDATE crew_connection_delegations SET expires_at=? WHERE worker_id=?').run(deadline, target.worker_id);
   clock.now = deadline - 1;
   const batch = env.DB.batch;
@@ -449,9 +438,7 @@ test('delegation expiry between result update and outbox insertion cannot leave 
 });
 
 test('a failed claim receipt rolls back the job claim and preserves its availability notification', async t => {
-  const { env, conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target));
+  const { env, conn, target, job } = await delegatedJob(t);
   env.DB.raw.exec("CREATE TRIGGER fail_connection_claim BEFORE INSERT ON crew_connection_claims BEGIN SELECT RAISE(ABORT, 'synthetic claim receipt fault'); END;");
   const answer = await claim(conn, target, job);
   assert.equal(answer.isError, true);
@@ -462,9 +449,8 @@ test('a failed claim receipt rolls back the job claim and preserves its availabi
 });
 
 test('a failed result notification rolls back delegated completion and permits an identical retry', async t => {
-  const { env, conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target)), lease = ok(await claim(conn, target, job));
+  const { env, conn, target, job } = await delegatedJob(t);
+  const lease = ok(await claim(conn, target, job));
   env.DB.raw.exec("CREATE TRIGGER fail_connection_result BEFORE INSERT ON crew_notifications BEGIN SELECT RAISE(ABORT, 'synthetic result notification fault'); END;");
   assert.equal((await complete(conn, target, job, lease)).isError, true);
   assert.equal(env.DB.raw.prepare('SELECT state FROM crew_jobs WHERE id=?').get(job.job_id).state, 'leased');
@@ -503,9 +489,8 @@ test('a target revoked after delegated enqueue preflight cannot receive a commit
 });
 
 test('terminal claims do not return a live execution receipt, while authorized result reads remain available', async t => {
-  const { conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target)), lease = ok(await claim(conn, target, job));
+  const { conn, target, job } = await delegatedJob(t);
+  const lease = ok(await claim(conn, target, job));
   ok(await complete(conn, target, job, lease));
   failed(await claim(conn, target, job));
   const stored = ok(await conn.tool('bridge_connection_task_get', { worker_id: target.worker_id, job_id: job.job_id }));
@@ -515,9 +500,7 @@ test('terminal claims do not return a live execution receipt, while authorized r
 });
 
 test('conversation metadata is irrelevant to explicit connection authority and cannot cross a grant', async t => {
-  const { env, conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target));
+  const { env, conn, target, job } = await delegatedJob(t);
   async function inConversation(access, session, args) {
     const name = 'bridge_connection_task_get';
     const response = await call(env, '/mcp', { method: 'POST',
@@ -539,9 +522,7 @@ test('conversation metadata is irrelevant to explicit connection authority and c
 });
 
 test('disabled identities cannot use delegation and the approved connection identity cannot be remapped', async t => {
-  const { env, conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target));
+  const { env, conn, target, job } = await delegatedJob(t);
   const registry = JSON.parse(env.BRIDGE_IDENTITIES_JSON);
   registry.tundra_crew.enabled = false;
   env.BRIDGE_IDENTITIES_JSON = JSON.stringify(registry);
@@ -555,9 +536,7 @@ test('disabled identities cannot use delegation and the approved connection iden
 });
 
 test('delegated completion cannot adopt a claim created through the original capability path', async t => {
-  const { conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target));
+  const { conn, target, job } = await delegatedJob(t);
   const originalClaim = ok(await conn.tool('bridge_task_claim', { ...identity(target), job_id: job.job_id }));
   failed(await complete(conn, target, job, originalClaim));
   const state = ok(await conn.tool('bridge_task_get', { ...identity(target), job_id: job.job_id }));
@@ -604,9 +583,8 @@ test('the global delegation admission cap bounds new records while allowing the 
 });
 
 test('a known private lease cannot be persisted in a delegated completion or failure result', async t => {
-  const { env, conn, lead, target } = await setup(t);
-  ok(await delegate(conn, target));
-  const job = ok(await enqueue(conn, lead, target)), lease = ok(await claim(conn, target, job));
+  const { env, conn, target, job } = await delegatedJob(t);
+  const lease = ok(await claim(conn, target, job));
   for (const name of ['bridge_connection_task_complete', 'bridge_connection_task_fail']) {
     const reply = await conn.tool(name, { worker_id: target.worker_id, job_id: job.job_id,
       lease_token: lease.lease_token, result: `Do not store this lease: ${lease.lease_token}` });

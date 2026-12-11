@@ -27,14 +27,12 @@ const balance = () => ({ currency: 'USD', remainingDollars: -12.34, unlimited: f
 function setup(t, configured, handler) {
   const env = { ...envFor(configured), DB: database() }, sent = [], clock = { now: NOW };
   t.after(() => env.DB.raw.close());
-  const grants = [GRANT, 'another_grant', 'inflight_extra',
-    ...Array.from({ length: USAGE_LIMITS.cacheEntries }, (_, i) => 'bounded_grant_' + i),
-    ...Array.from({ length: USAGE_LIMITS.inFlight }, (_, i) => 'inflight_' + i)];
-  for (const grant of grants) {
+  function seedGrant(grant) {
     env.DB.raw.prepare('INSERT INTO oauth_tokens (hash, kind, client_id, grant_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(grant, 'access', 'usage_client', grant, NOW, NOW + 2 * DAY);
     env.DB.raw.prepare("INSERT INTO oauth_grant_identities (grant_id,identity_id,approved_at) VALUES (?,'legacy',?)").run(grant, NOW);
   }
+  seedGrant(GRANT);
   t.mock.method(Date, 'now', () => clock.now);
   t.mock.method(globalThis, 'fetch', async (address, options) => {
     const request = { url: new URL(address), options };
@@ -44,7 +42,7 @@ function setup(t, configured, handler) {
       : request.url.pathname.endsWith('/balance') ? balance() : report(request.url));
   });
   const catalog = tools(env);
-  return { env, sent, clock, catalog,
+  return { env, sent, clock, catalog, seedGrant,
     call: (name = 'capy_usage_overview', args = WINDOW, grant = GRANT) => catalog[name].run(env, args, grant) };
 }
 async function until(check) {
@@ -183,6 +181,7 @@ test('cache entries are isolated by exact grant, credential, trusted scope, tool
   const w = setup(t);
   await w.call();
   assert.equal((await w.call()).structuredContent.freshness.cached, true);
+  w.seedGrant('another_grant');
   await w.call('capy_usage_overview', WINDOW, 'another_grant');
   w.env.CAPY_API_KEY += '_new';
   await w.call();
@@ -206,7 +205,11 @@ test('mutating one returned answer cannot alter a later cached answer', async t 
 test('the memory cache has a fixed entry bound', async t => {
   const w = setup(t);
   await w.call();
-  for (let i = 0; i < USAGE_LIMITS.cacheEntries; i++) await w.call('capy_usage_overview', WINDOW, 'bounded_grant_' + i);
+  for (let i = 0; i < USAGE_LIMITS.cacheEntries; i++) {
+    const grant = 'bounded_grant_' + i;
+    w.seedGrant(grant);
+    await w.call('capy_usage_overview', WINDOW, grant);
+  }
   const before = w.sent.length;
   await w.call();
   assert.equal(w.sent.length, before + 1, 'the oldest entry was evicted rather than retaining unbounded windows');
@@ -228,8 +231,13 @@ test('simultaneous identical refreshes coalesce and return independent objects',
 test('different simultaneous refreshes are bounded and excess calls do not reach Capy', async t => {
   const { promise: gate, resolve: release } = Promise.withResolvers();
   const w = setup(t, undefined, async ({ url }) => { await gate; return Response.json(report(url)); });
-  const pending = Array.from({ length: USAGE_LIMITS.inFlight }, (_, i) => w.call('capy_usage_overview', WINDOW, 'inflight_' + i));
+  const pending = Array.from({ length: USAGE_LIMITS.inFlight }, (_, i) => {
+    const grant = 'inflight_' + i;
+    w.seedGrant(grant);
+    return w.call('capy_usage_overview', WINDOW, grant);
+  });
   await until(() => w.sent.length === USAGE_LIMITS.inFlight);
+  w.seedGrant('inflight_extra');
   const extra = await w.call('capy_usage_overview', WINDOW, 'inflight_extra');
   assert.equal(error(extra).code, 'usage_busy');
   assert.equal(w.sent.length, USAGE_LIMITS.inFlight);

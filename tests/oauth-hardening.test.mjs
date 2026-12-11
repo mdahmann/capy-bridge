@@ -137,6 +137,7 @@ test('a normal refresh rotates once and keeps only a hash until the original tok
   const response = await refresh(env, first.clientId, first.body.refresh_token);
   assert.equal(response.status, 200);
   const next = await response.json();
+  assert.notEqual(next.access_token, first.body.access_token);
   assert.equal((await rpc(env, first.body.access_token, 'tools/list')).status, 401);
   assert.equal((await rpc(env, next.access_token, 'tools/list')).status, 200);
   assert.equal(count(env, 'oauth_tokens'), 2);
@@ -145,6 +146,7 @@ test('a normal refresh rotates once and keeps only a hash until the original tok
   const stored = JSON.stringify(env.DB.raw.prepare('SELECT * FROM oauth_spent_refresh').all());
   assert.ok(!stored.includes(first.body.refresh_token));
   assert.ok(!stored.includes(next.refresh_token));
+  assert.equal((await refresh(env, first.clientId, first.body.refresh_token)).status, 400);
 });
 
 test('same-client replay revokes all descendants while another grant stays live', async () => {

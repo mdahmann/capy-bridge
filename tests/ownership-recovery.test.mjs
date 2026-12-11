@@ -247,18 +247,15 @@ test('a source that becomes live or destination that expires at execution cannot
 });
 
 test('expiry between batch statements rolls back both ownership and handoff cancellation', async t => {
-  const w = await fixture(t), { values } = await w.preview(), db = w.env.DB.raw;
-  w.env.DB.batch = async statements => {
-    db.exec('BEGIN');
-    try {
-      const results = [];
-      for (let i = 0; i < statements.length; i++) {
-        results.push({ meta: { changes: Number(statements[i].now().changes) } });
-        if (i === 1) db.prepare('UPDATE crew_workers SET expires_at=0 WHERE id=?').run(TARGET);
-      }
-      db.exec('COMMIT'); return results;
-    } catch (error) { db.exec('ROLLBACK'); throw error; }
-  };
+  const w = await fixture(t), { values } = await w.preview(), db = w.env.DB.raw, batch = w.env.DB.batch;
+  w.env.DB.batch = statements => batch(statements.map((statement, i) => i !== 1 ? statement : {
+    ...statement,
+    now() {
+      const result = statement.now();
+      db.prepare('UPDATE crew_workers SET expires_at=0 WHERE id=?').run(TARGET);
+      return result;
+    },
+  }));
   assert.equal((await w.post(values)).status, 409);
   assert.equal(w.owner().owner_worker_id, SOURCE);
   assert.equal(w.owner().epoch, 1);

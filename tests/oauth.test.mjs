@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { environment } from './d1.mjs';
-import { approve, call, ORIGIN, REDIRECT, registerClient, rpc, signIn, tokens } from './helpers.mjs';
+import { approve, approvedCode, call, ORIGIN, REDIRECT, registerClient, rpc, signIn, tokens } from './helpers.mjs';
 
 test('publishes the discovery documents ChatGPT reads', async () => {
   const env = environment();
@@ -131,17 +131,6 @@ test('the MCP endpoint refuses callers without a live token and tells them where
   assert.equal((await rpc(env, body.access_token, 'tools/list')).status, 401);
 });
 
-test('a refresh token works once and replaces the access token', async () => {
-  const env = environment();
-  const first = await tokens(env);
-  const refresh = () => call(env, '/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: first.body.refresh_token, client_id: first.clientId }) });
-  const renewed = await (await refresh()).json();
-  assert.notEqual(renewed.access_token, first.body.access_token);
-  assert.equal((await rpc(env, first.body.access_token, 'tools/list')).status, 401);
-  assert.equal((await rpc(env, renewed.access_token, 'tools/list')).status, 200);
-  assert.equal((await refresh()).status, 400);
-});
-
 test('does not store tokens, codes or the browser secret in readable form', async () => {
   const env = environment();
   const t = await tokens(env);
@@ -151,9 +140,7 @@ test('does not store tokens, codes or the browser secret in readable form', asyn
 
 test('code exchange races have one winner; concurrent refresh reuse revokes the winning family', async () => {
   const env = environment();
-  const s = await signIn(env);
-  await approve(env, s.pairing);
-  const code = new URL((await call(env, '/authorize/continue?request=' + s.request, { headers: { Cookie: s.cookie } })).headers.get('Location')).searchParams.get('code');
+  const s = await approvedCode(env), { code } = s;
   const exchange = () => call(env, '/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code, code_verifier: s.verifier, client_id: s.clientId, redirect_uri: REDIRECT }) });
   const first = await Promise.all([exchange(), exchange(), exchange()]);
   assert.deepEqual(first.map(r => r.status).sort(), [200, 400, 400]);
@@ -170,9 +157,7 @@ test('code exchange races have one winner; concurrent refresh reuse revokes the 
 
 test('a failed write during an exchange leaves the code and the refresh token usable', async t => {
   const env = environment();
-  const s = await signIn(env);
-  await approve(env, s.pairing);
-  const code = new URL((await call(env, '/authorize/continue?request=' + s.request, { headers: { Cookie: s.cookie } })).headers.get('Location')).searchParams.get('code');
+  const s = await approvedCode(env), { code } = s;
   const exchange = body => call(env, '/token', { method: 'POST', body: new URLSearchParams(body) });
   const byCode = { grant_type: 'authorization_code', code, code_verifier: s.verifier, client_id: s.clientId, redirect_uri: REDIRECT };
   const batch = env.DB.batch;
@@ -191,9 +176,7 @@ test('a failed write during an exchange leaves the code and the refresh token us
 
 test('an exchange that committed still answers when the database fails straight afterwards', async () => {
   const env = environment();
-  const s = await signIn(env);
-  await approve(env, s.pairing);
-  const code = new URL((await call(env, '/authorize/continue?request=' + s.request, { headers: { Cookie: s.cookie } })).headers.get('Location')).searchParams.get('code');
+  const s = await approvedCode(env), { code } = s;
   const exchange = body => call(env, '/token', { method: 'POST', body: new URLSearchParams(body) });
   const { batch, prepare } = env.DB;
   const failAfterCommit = () => {
@@ -227,16 +210,13 @@ test('an exchange that committed still answers when the database fails straight 
 
 test('an exchange whose code or refresh token is spent before it commits is refused and writes nothing', async () => {
   const env = environment();
-  const s = await signIn(env);
-  await approve(env, s.pairing);
-  const code = new URL((await call(env, '/authorize/continue?request=' + s.request, { headers: { Cookie: s.cookie } })).headers.get('Location')).searchParams.get('code');
+  const s = await approvedCode(env), { code } = s;
   const exchange = body => call(env, '/token', { method: 'POST', body: new URLSearchParams(body) });
   const count = () => env.DB.raw.prepare('SELECT count(*) AS n FROM oauth_tokens').get().n;
   const { batch } = env.DB;
   const spendFirst = sql => { env.DB.batch = statements => { env.DB.raw.exec(sql); return batch(statements); }; };
 
   const byCode = { grant_type: 'authorization_code', code, code_verifier: s.verifier, client_id: s.clientId, redirect_uri: REDIRECT };
-  const saved = env.DB.raw.prepare('SELECT * FROM oauth_requests WHERE code_hash IS NOT NULL').get();
   spendFirst('DELETE FROM oauth_requests WHERE code_hash IS NOT NULL');
   const late = await exchange(byCode);
   env.DB.batch = batch;
@@ -244,11 +224,9 @@ test('an exchange whose code or refresh token is spent before it commits is refu
   assert.equal((await late.json()).error, 'invalid_grant');
   assert.equal(count(), 0);
 
-  const columns = Object.keys(saved);
-  env.DB.raw.prepare('INSERT INTO oauth_requests (' + columns.join(', ') + ') VALUES (' + columns.map(() => '?').join(', ') + ')').run(...Object.values(saved));
-  const issued = await (await exchange(byCode)).json();
+  const { clientId, body: issued } = await tokens(env);
   spendFirst("DELETE FROM oauth_tokens WHERE kind = 'refresh'");
-  const lateRefresh = await exchange({ grant_type: 'refresh_token', refresh_token: issued.refresh_token, client_id: s.clientId });
+  const lateRefresh = await exchange({ grant_type: 'refresh_token', refresh_token: issued.refresh_token, client_id: clientId });
   env.DB.batch = batch;
   assert.equal(lateRefresh.status, 400);
   assert.equal((await lateRefresh.json()).error, 'invalid_grant');

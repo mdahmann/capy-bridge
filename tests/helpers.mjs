@@ -20,11 +20,12 @@ export async function signIn(env, verifier = 'v'.repeat(50), redirect = REDIRECT
   const query = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirect, state,
     code_challenge: challengeFor(verifier), code_challenge_method: 'S256', resource: ORIGIN + '/mcp' });
   const started = await call(env, '/authorize?' + query);
+  assert.equal(started.status, 200);
   const cookie = started.headers.get('Set-Cookie').split(';')[0];
   const html = await started.text();
   const pairing = /<strong>([A-Z2-9]{4})-([A-Z2-9]{4})<\/strong>/.exec(html).slice(1).join('');
   const request = /request=([A-Za-z0-9_-]+)/.exec(html)[1];
-  return { clientId, cookie, pairing, request, verifier, html, redirect };
+  return { clientId, cookie, pairing, request, verifier, html, redirect, headers: started.headers };
 }
 
 export const approve = (env, pairing, identity = 'legacy') => approveIdentity(env, pairing, identity);
@@ -32,6 +33,14 @@ export const approve = (env, pairing, identity = 'legacy') => approveIdentity(en
 export const continueSignIn = (env, s) => call(env, '/authorize/continue?request=' + s.request, { headers: { Cookie: s.cookie } });
 export const exchangeCode = (env, s, code) => call(env, '/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code',
   code, code_verifier: s.verifier, client_id: s.clientId, redirect_uri: s.redirect }) });
+
+export async function approvedCode(env, identity = 'legacy') {
+  const request = await signIn(env);
+  assert.equal(await approve(env, request.pairing, identity), true);
+  const response = await continueSignIn(env, request);
+  assert.equal(response.status, 302);
+  return { ...request, code: new URL(response.headers.get('Location')).searchParams.get('code') };
+}
 
 export async function tokens(env, verifier = 'v'.repeat(50), redirect = REDIRECT, state = 'st-1') {
   const s = await signIn(env, verifier, redirect, state);
