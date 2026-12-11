@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { environment } from './d1.mjs';
-import { call, challengeFor, ORIGIN, registerClient, signIn } from './helpers.mjs';
-const continueFor = (env, s) => call(env, '/authorize/continue?request=' + s.request, { headers: { Cookie: s.cookie } });
+import { call, challengeFor, continueSignIn, ORIGIN, registerClient, signIn } from './helpers.mjs';
 
 const TEAM = 'https://team.cloudflareaccess.com', AUD = 'a'.repeat(64), OWNER = 'owner@example.com';
 const keyPair = () => crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
@@ -46,7 +45,7 @@ test('the owner, signed in through Access, approves by typing the pairing code a
   const done = await confirmed(env, typed);
   assert.equal(done.status, 200);
   assert.match(await done.text(), /Approved/);
-  const continued = await call(env, '/authorize/continue?request=' + s.request, { headers: { Cookie: s.cookie } });
+  const continued = await continueSignIn(env, s);
   assert.equal(continued.status, 302);
   assert.ok(new URL(continued.headers.get('Location')).searchParams.get('code'));
 });
@@ -68,7 +67,7 @@ test('the form the page serves can be submitted by a browser: its own post carri
   assert.match(await (await submit(env, await token(), s.pairing, browserOrigin(shown), undefined, confirmValue(await shown.text()))).text(), /Approved/);
   assert.equal((await submit(env, await token(), s.pairing, 'null')).status, 403, 'a post that names no origin is still refused');
   assert.equal(s.html.includes('Pairing code'), true);
-  assert.equal((await call(env, '/authorize/continue?request=' + s.request, { headers: { Cookie: s.cookie } })).headers.get('Referrer-Policy') ?? 'no-referrer', 'no-referrer', 'other pages keep sending no referrer');
+  assert.equal((await continueSignIn(env, s)).headers.get('Referrer-Policy') ?? 'no-referrer', 'no-referrer', 'other pages keep sending no referrer');
 });
 
 test('entering a code only shows the stored request; nothing is approved until the owner confirms that request', async t => {
@@ -96,7 +95,7 @@ test('entering a code only shows the stored request; nothing is approved until t
   assert.ok(html.includes(new Date(row.created_at).toISOString()), 'the start time is shown');
   assert.match(html, /1 other sign-in is also waiting/);
   assert.equal(confirmValue(html), row.id);
-  assert.equal((await continueFor(env, other)).status, 200);
+  assert.equal((await continueSignIn(env, other)).status, 200);
 
   for (const [label, confirm] of [['an empty confirmation', ''], ['a guessed request', 'x'.repeat(24)], ['another request\'s confirmation', other.request]]) {
     assert.match(await (await submit(env, await token(), pairing, ORIGIN, undefined, confirm)).text(), /Check this sign-in/, label);

@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { environment, setDatabaseClock } from './d1.mjs';
 import { CREW_LIMITS, CrewError, crewTools, registerCrewWorker, listCrewWorkers, renewCrewWorker, renewCrewLease, authenticateCrewWorker, activeCrewWorker,
-  enqueueCrewJob, listCrewJobs, getCrewJob, claimCrewJob, finishCrewJob, revokeCrewWorker, maintainCrew,
-  crewNotificationEligible } from '../src/crew.mjs';
+  enqueueCrewJob, listCrewJobs, getCrewJob, claimCrewJob, finishCrewJob, revokeCrewWorker, maintainCrew } from '../src/crew.mjs';
 
 const NOW = 1796600000000, GRANT = 'grant_crew_test';
 function setup() {
@@ -78,7 +77,6 @@ test('a task and minimal notification commit together for only the chosen worker
   assert.equal(notifications.length, 1);
   assert.equal(notifications[0].worker_id, research.worker_id);
   assert.equal(notifications[0].kind, 'task_available');
-  assert.equal(await crewNotificationEligible(env, notifications[0], NOW), true);
   assert.equal(JSON.stringify(notifications).includes('Find the source.'), false);
   assert.equal(JSON.stringify(notifications).includes(lead.worker_token), false);
   assert.deepEqual(await listCrewJobs(env, GRANT, identity(build), NOW), { jobs: [] });
@@ -141,7 +139,6 @@ test('completion routes once to the requester, with exact idempotence', async ()
   assert.equal(notices.length, 1);
   assert.equal(notices[0].worker_id, lead.worker_id);
   assert.equal(notices[0].kind, 'task_result');
-  assert.equal(await crewNotificationEligible(env, notices[0], NOW), true);
   assert.equal(JSON.stringify(notices).includes('Found it.'), false);
   assert.equal((await getCrewJob(env, GRANT, { ...identity(lead), job_id: job.job_id }, NOW)).result, 'Found it.');
 });
@@ -167,15 +164,13 @@ test('lease expiration rejects completion without waiting for maintenance', asyn
 
 test('expired leases requeue at most three claims and then report failure', async () => {
   const env = setup(), { lead, research } = await workers(env), job = await enqueue(env, lead, research);
-  let lastNotice;
+  const notices = env.DB.raw.prepare("SELECT id FROM crew_notifications WHERE job_id=? AND kind='task_available'");
   for (let n = 0; n < 3; n++) {
     const time = NOW + n * 30000;
-    lastNotice = env.DB.raw.prepare('SELECT * FROM crew_notifications WHERE kind = ?').get('task_available');
-    assert.equal(await crewNotificationEligible(env, lastNotice, time), true);
+    assert.equal(notices.get(job.job_id)?.id, `evt_${job.job_id}_available_${n}`);
     const lease = await claim(env, research, job, time);
     assert.equal(lease.attempts, n + 1);
     await maintainCrew(env, time + 30000);
-    assert.equal(await crewNotificationEligible(env, lastNotice, time + 30000), false);
   }
   const row = env.DB.raw.prepare('SELECT * FROM crew_jobs').get();
   assert.equal(row.state, 'failed');
@@ -188,25 +183,21 @@ test('job expiry prevents claims and notifies requester even without an active l
   const env = setup(), { lead, research } = await workers(env);
   const job = await enqueueCrewJob(env, GRANT, { ...identity(lead), target_worker_id: research.worker_id,
     request_id: 'short', prompt: 'Brief task', ttl_seconds: 60 }, NOW);
-  const notice = env.DB.raw.prepare('SELECT * FROM crew_notifications').get();
-  assert.equal(await crewNotificationEligible(env, notice, NOW + 60000), false);
   await assert.rejects(claim(env, research, job, NOW + 60000), reason('job_not_claimable'));
   await maintainCrew(env, NOW + 60000);
   assert.equal(env.DB.raw.prepare('SELECT state FROM crew_jobs').get().state, 'expired');
   assert.equal(env.DB.raw.prepare('SELECT kind FROM crew_notifications').get().kind, 'task_result');
 });
 
-test('worker revocation cancels active work and invalidates pending callback eligibility', async () => {
+test('worker revocation cancels active work and rejects completion', async () => {
   const env = setup(), { lead, research } = await workers(env), job = await enqueue(env, lead, research);
-  const notice = env.DB.raw.prepare('SELECT * FROM crew_notifications').get(), lease = await claim(env, research, job);
+  const lease = await claim(env, research, job);
   await revokeCrewWorker(env, GRANT, identity(research), NOW + 1);
-  assert.equal(await crewNotificationEligible(env, notice, NOW + 1), false);
   assert.equal(await activeCrewWorker(env, GRANT, research.worker_id, NOW + 1), null);
   await assert.rejects(finish(env, research, job, lease, 'No.', NOW + 1), reason('lease_unavailable_or_result_conflict'));
   assert.equal(env.DB.raw.prepare('SELECT state FROM crew_jobs').get().state, 'cancelled');
   const resultNotice = env.DB.raw.prepare('SELECT * FROM crew_notifications WHERE kind = ?').get('task_result');
   assert.equal(resultNotice.worker_id, lead.worker_id);
-  assert.equal(await crewNotificationEligible(env, resultNotice, NOW + 1), true);
 });
 
 test('revoking requester cancels recipient lease and prevents a result wake', async () => {
@@ -218,9 +209,7 @@ test('revoking requester cancels recipient lease and prevents a result wake', as
 
 test('grant revocation takes effect for claims, reads, renewals, and notifications immediately', async () => {
   const env = setup(), { lead, research } = await workers(env), job = await enqueue(env, lead, research);
-  const notice = env.DB.raw.prepare('SELECT * FROM crew_notifications').get();
   env.DB.raw.prepare('DELETE FROM oauth_tokens WHERE grant_id = ?').run(GRANT);
-  assert.equal(await crewNotificationEligible(env, notice, NOW), false);
   await assert.rejects(claim(env, research, job), reason('job_not_claimable'));
   await assert.rejects(getCrewJob(env, GRANT, { ...identity(lead), job_id: job.job_id }, NOW), reason('job_unavailable'));
   await assert.rejects(renewCrewWorker(env, GRANT, identity(lead), NOW), reason('worker_unavailable'));

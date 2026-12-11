@@ -276,22 +276,6 @@ export async function maintainCrew(env, now) {
   ]);
 }
 
-/** Recheck immediately before callback dispatch; old task-available events must never wake a new lease. */
-export async function crewNotificationEligible(env, notification, now) {
-  if (!notification || env.DOT_ROUTING_ENABLED !== 'true') return false;
-  const time = nowAt(now);
-  if (!(await activeCrewWorker(env, notification.grant_id, notification.worker_id, time))) return false;
-  const kind = notification.kind;
-  if (!['task_available', 'task_result'].includes(kind)) return false;
-  const row = await stmt(env, `SELECT j.* FROM crew_jobs j JOIN crew_notifications n ON n.job_id = j.id
-    WHERE n.id = ? AND n.grant_id = ? AND n.worker_id = ? AND n.job_id = ? AND n.kind = ? AND n.created_at > ?`,
-  notification.id, notification.grant_id, notification.worker_id, notification.job_id, kind, time - CREW_LIMITS.retentionMs).first();
-  if (!row || row.grant_id !== notification.grant_id) return false;
-  if (kind === 'task_result') return row.requester_worker_id === notification.worker_id && ['completed','failed','cancelled','expired'].includes(row.state);
-  return row.target_worker_id === notification.worker_id && row.state === 'queued' && row.expires_at > time &&
-    !!(await activeCrewWorker(env, row.grant_id, row.requester_worker_id, time)) && notification.id === `evt_${row.id}_available_${row.attempts}`;
-}
-
 const str = (max, min = 1) => ({ type: 'string', minLength: min, maxLength: max });
 const workerFields = { worker_id: { ...str(100, 5), pattern: '^[A-Za-z0-9_-]+$' }, worker_token: { ...str(43, 43), pattern: '^[A-Za-z0-9_-]+$' } };
 const schema = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false });

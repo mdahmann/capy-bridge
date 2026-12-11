@@ -283,7 +283,8 @@ const NOTES = {
 
 const EXPOSED_OPERATIONS = contract.operations.filter(op => OPERATIONS.has(op.operation_id)).map(currentPinnedRead).concat(CURRENT_OPERATIONS);
 // Server-only metadata for project policy and ownership admission. Never accepted from a caller.
-export const capyOperation = name => name === 'capy_file_upload' ? 'files.upload' : EXPOSED_OPERATIONS.find(op => op.name === name)?.operation_id;
+const OPERATION_IDS = new Map([...EXPOSED_OPERATIONS.map(op => [op.name, op.operation_id]), ['capy_file_upload', 'files.upload']]);
+export const capyOperation = name => OPERATION_IDS.get(name);
 export const capyTools = [...EXPOSED_OPERATIONS.map(op => [op, inputSchema(op)]).map(([op, schema]) => ({
   name: op.name,
   description: op.description + '. ' + (NOTES[op.operation_id] ?? '') + 'Permission: ' + op.category + '. No automatic retries.',

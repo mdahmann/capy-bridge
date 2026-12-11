@@ -2,16 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { estimateWorkload, resourcePlanningTools } from '../src/resource-planning.mjs';
 
-test('a four-machine monthly plan includes weighted awake time and each sleep wind-down', () => {
-  const plan = estimateWorkload({ machine_size: 'large', machine_count: 4,
-    awake_minutes_per_machine: 3 * 60 * 30, sleep_cycles_per_machine: 30 }).structuredContent;
-  assert.deepEqual(plan.estimate, { active_machine_minutes: 86400, wind_down_machine_minutes: 960, total_machine_minutes: 87360 });
-  assert.equal(plan.allowance.remaining_included_machine_minutes, null);
-  assert.equal(plan.billing.additional_charge_usd, null);
-  assert.equal(plan.admission.authorized, false);
-  assert.equal(plan.admission.reserved, false);
-});
-
 test('shared readers on one machine are estimated as one machine and size weights are explicit', () => {
   const actual = Object.fromEntries(['small', 'medium', 'large', 'ultra'].map(machine_size => {
     const r = estimateWorkload({ machine_size, machine_count: 1, awake_minutes_per_machine: 60 }).structuredContent;

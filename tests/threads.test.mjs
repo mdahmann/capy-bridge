@@ -219,41 +219,30 @@ test('a wake still waiting to be sent when its watch is removed is cancelled, no
   assert.deepEqual(w.env.DB.raw.prepare('SELECT state, attempts FROM deliveries').all().map(row => [row.state, row.attempts]), [['cancelled', 1]]);
 });
 
-test('a watch removed just as its wake is about to be sent stops the wake', async t => {
-  const w = await bridge(t);
-  await w.subscribe();
-  await w.tool('add', { thread_id: THREAD });
-  await w.run();
-  w.say(TAG + ' as the wake is picked up');
-  const prepare = w.env.DB.prepare;
-  w.env.DB.prepare = sql => {
-    if (sql.startsWith('SELECT event_id, sub FROM deliveries')) w.env.DB.raw.prepare('DELETE FROM watches').run();
-    return prepare(sql);
-  };
-  await w.run();
-  w.env.DB.prepare = prepare;
-  await w.run();
-  assert.equal(w.wakes().length, 0);
-  assert.deepEqual(w.env.DB.raw.prepare('SELECT state, attempts FROM deliveries').all().map(row => [row.state, row.attempts]), [['cancelled', 0]]);
-});
-
-test('a watch removed after its wake was claimed stops the wake without consuming a delivery attempt', async t => {
-  const w = await bridge(t);
-  await w.subscribe();
-  await w.tool('add', { thread_id: THREAD });
-  await w.run();
-  w.say(TAG + ' as the wake is claimed');
-  const prepare = w.env.DB.prepare;
-  w.env.DB.prepare = sql => {
-    if (sql.startsWith('SELECT callback, secret FROM subscriptions')) w.env.DB.raw.prepare('DELETE FROM watches').run();
-    return prepare(sql);
-  };
-  await w.run();
-  w.env.DB.prepare = prepare;
-  await w.run();
-  assert.equal(w.wakes().length, 0);
-  assert.deepEqual(w.env.DB.raw.prepare('SELECT state, attempts FROM deliveries').all().map(row => [row.state, row.attempts]), [['cancelled', 0]]);
-});
+for (const [name, prefix] of [
+  ['a watch removed just as its wake is about to be sent stops the wake', 'SELECT event_id, sub FROM deliveries'],
+  ['a watch removed after its wake was claimed stops the wake without consuming a delivery attempt', 'SELECT callback, secret FROM subscriptions'],
+]) {
+  test(name, async t => {
+    const w = await bridge(t);
+    await w.subscribe();
+    await w.tool('add', { thread_id: THREAD });
+    await w.run();
+    w.say(TAG + ' before delivery');
+    const prepare = w.env.DB.prepare;
+    let reached = false;
+    w.env.DB.prepare = sql => {
+      if (sql.startsWith(prefix)) { reached = true; w.env.DB.raw.prepare('DELETE FROM watches').run(); }
+      return prepare(sql);
+    };
+    await w.run();
+    w.env.DB.prepare = prepare;
+    assert.equal(reached, true, 'the intended delivery boundary was reached');
+    await w.run();
+    assert.equal(w.wakes().length, 0);
+    assert.deepEqual(w.env.DB.raw.prepare('SELECT state, attempts FROM deliveries').all().map(row => [row.state, row.attempts]), [['cancelled', 0]]);
+  });
+}
 
 test('threads are read only for a thread subscription, and issues only for an issue subscription', async t => {
   const w = await bridge(t);

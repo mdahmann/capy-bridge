@@ -15,5 +15,6 @@ Read README.md, INSTALL.md, docs/COMPATIBILITY.md and SECURITY.md first. See doc
 - Preserve release tags and deployed identities. Work on a review branch.
 - Use synthetic examples; never commit credentials, live settings, private identifiers or personal contact information. Verify no-reply author and committer metadata.
 - Node 22.13+: npm ci --ignore-scripts; run the documented contract generation/verification, npm test and npm run build. Stop on contract mismatch.
+- Test observable behavior and distinct regressions. Reuse existing fixtures; remove superseded cases after preserving their unique assertions. Avoid production helpers that exist only to support tests.
 - Refresh MANIFEST.sha256 for reviewed tracked files. Preserve API provenance and notices; never redistribute the upstream description.
 - Keep notifications off by default and verification limits explicit. Do not deploy, release or change credentials without authorization.

@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { environment } from './d1.mjs';
 import { annotateCrewRegistration, chatRoutingTools, cleanupChatRoutes } from '../src/chat-routing.mjs';
-import { CrewError, registerCrewWorker, enqueueCrewJob, getCrewJob, claimCrewJob } from '../src/crew.mjs';
+import { registerCrewWorker } from '../src/crew.mjs';
 import { sha256hex } from '../src/crypto.mjs';
 
 const GRANT = 'grant_chat_routes', OTHER_GRANT = 'grant_other_routes', DAY = 86400000;
 const context = session => ({ client: 'chatgpt', metadata: { 'openai/session': session } });
-const identity = worker => ({ worker_id: worker.worker_id, worker_token: worker.worker_token });
 const wrap = output => ({ content: [{ type: 'text', text: JSON.stringify(output) }], structuredContent: output });
 const count = env => env.DB.raw.prepare('SELECT COUNT(*) AS n FROM crew_chat_routes').get().n;
 
@@ -261,25 +260,6 @@ test('a grant expiring while the lookup query completes does not return stale de
     return decorate(prepare(sql));
   };
   assert.deepEqual(await current(env, 'session'), { status: 'unavailable', reason: 'connection_unavailable', workers: [] });
-});
-
-test('forged session hints disclose no capability and cannot authorize job reads or claims', async t => {
-  const env = setup(t), lead = await enroll(env, 'Lead', 'lead-session'), research = await enroll(env, 'Research', 'research-session');
-  const job = await enqueueCrewJob(env, GRANT, {
-    ...identity(lead.worker), target_worker_id: research.worker.worker_id, request_id: 'forged-session-test', prompt: 'A private synthetic task.',
-  });
-  // A hint is intentionally not an authenticity claim. Someone on this same grant can correlate
-  // already-public labels, but receives no credential with which to fetch or execute the task.
-  const forged = await current(env, 'research-session');
-  assert.deepEqual(forged.workers.map(w => w.worker_id), [research.worker.worker_id]);
-  for (const secret of [lead.worker.worker_token, research.worker.worker_token, job.job_id, 'A private synthetic task.']) {
-    assert.equal(JSON.stringify(forged).includes(secret), false);
-  }
-  assert.deepEqual((await current(env, 'research-session', OTHER_GRANT)).workers, []);
-  const noCapability = { worker_id: research.worker.worker_id, worker_token: 'x'.repeat(43), job_id: job.job_id };
-  await assert.rejects(getCrewJob(env, GRANT, noCapability), e => e instanceof CrewError && e.reason === 'job_unavailable');
-  await assert.rejects(claimCrewJob(env, GRANT, noCapability), e => e instanceof CrewError && e.reason === 'job_not_claimable');
-  assert.equal(env.DB.raw.prepare('SELECT state FROM crew_jobs').get().state, 'queued');
 });
 
 test('optional database failure preserves the successful enrollment and emits only a fixed reason', async t => {

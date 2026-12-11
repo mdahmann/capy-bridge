@@ -139,15 +139,17 @@ test('one worker has one callback; renewal is stable and another destination is 
   assert.equal(delivered(seen).length, 0);
 });
 
-test('revoking a worker cancels its task before any queued wake is dispatched', async t => {
+test('revoking a worker cancels its task and sends the result only to the requester', async t => {
   const env = envForCrew(), seen = fakeChatGPT(t), access = (await tokens(env)).body.access_token;
   const lead = await worker(env, access, 'Lead'), research = await worker(env, access, 'Research');
+  await subscribe(env, access, lead, 'lead');
   await subscribe(env, access, research, 'research');
   const job = await success(env, access, 'bridge_task_enqueue', { ...credentials(lead),
     target_worker_id: research.worker_id, request_id: 'revoke-1', prompt: 'DO_NOT_SEND_AFTER_REVOKE' });
   await success(env, access, 'bridge_worker_revoke', credentials(research));
   await deliverCrew(env);
-  assert.equal(delivered(seen).length, 0);
+  assert.deepEqual(delivered(seen).map(({ url, json }) => [url, json.data.kind, json.data.job_id]),
+    [[callbackFor('lead'), 'task_result', job.job_id]]);
   assert.equal((await tool(env, access, 'bridge_task_claim', { ...credentials(research), job_id: job.job_id })).isError, true);
   const current = await success(env, access, 'bridge_task_get', { ...credentials(lead), job_id: job.job_id });
   assert.equal(current.state, 'cancelled');
@@ -189,14 +191,6 @@ test('profile IDs remain valid and stable across sign-ins and labels do not acce
   assert.equal((await tool(env, access, 'bridge_profile', { id: 'invented-account' })).isError, true);
 });
 
-test('routing stays off unless deliberately enabled', async () => {
-  const env = environment(), access = (await tokens(env)).body.access_token;
-  const list = await rpc(env, access, 'tools/list');
-  assert.ok(!list.body.result.tools.some(entry => /^bridge_(?:worker|task)_/.test(entry.name)));
-  const events = await rpc(env, access, 'events/list');
-  assert.ok(!events.body.result.events.some(entry => entry.name === CREW_EVENT));
-});
-
 async function pendingTask(env, access) {
   const lead = await worker(env, access, 'Lead'), research = await worker(env, access, 'Research');
   const subscription = (await subscribe(env, access, research, 'research')).result;
@@ -205,7 +199,7 @@ async function pendingTask(env, access) {
   return { lead, research, subscription, job };
 }
 
-for (const mutation of ['expire subscription', 'revoke worker', 'revoke grant', 'unsubscribe']) {
+for (const mutation of ['expire subscription', 'revoke worker', 'revoke grant', 'unsubscribe', 'advance task attempt', 'expire task']) {
   test(`${mutation} during asynchronous signing prevents the callback`, async t => {
     const env = envForCrew(), seen = fakeChatGPT(t), access = (await tokens(env)).body.access_token;
     const { research, subscription } = await pendingTask(env, access);
@@ -217,6 +211,8 @@ for (const mutation of ['expire subscription', 'revoke worker', 'revoke grant', 
         if (mutation === 'expire subscription') env.DB.raw.prepare('UPDATE crew_subscriptions SET expires_at = ?').run(Date.now() - 1);
         if (mutation === 'revoke worker') await success(env, access, 'bridge_worker_revoke', credentials(research));
         if (mutation === 'revoke grant') env.DB.raw.prepare('DELETE FROM oauth_tokens').run();
+        if (mutation === 'advance task attempt') env.DB.raw.prepare('UPDATE crew_jobs SET attempts = attempts + 1').run();
+        if (mutation === 'expire task') env.DB.raw.prepare('UPDATE crew_jobs SET expires_at = ?').run(Date.now() - 1);
         if (mutation === 'unsubscribe') {
           const reply = await rpc(env, access, 'events/unsubscribe', { id: subscription.id });
           assert.equal(reply.body.error, undefined);

@@ -16,7 +16,9 @@ test('MCP exposes scoped usage and planning without allowing a caller to widen t
 
   const estimate = (await rpc(env, access, 'tools/call', { name: 'bridge_workload_estimate',
     arguments: { machine_size: 'large', machine_count: 4, awake_minutes_per_machine: 5400, sleep_cycles_per_machine: 30 } })).body.result;
-  assert.equal(estimate.structuredContent.estimate.total_machine_minutes, 87360);
+  assert.deepEqual(estimate.structuredContent.estimate, { active_machine_minutes: 86400, wind_down_machine_minutes: 960, total_machine_minutes: 87360 });
+  assert.equal(estimate.structuredContent.allowance.remaining_included_machine_minutes, null);
+  assert.equal(estimate.structuredContent.admission.reserved, false);
   assert.equal(estimate.structuredContent.admission.authorized, false);
   assert.equal(estimate.structuredContent.billing.additional_charge_usd, null);
   const widened = (await rpc(env, access, 'tools/call', { name: 'capy_usage_overview',

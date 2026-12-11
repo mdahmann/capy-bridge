@@ -213,8 +213,7 @@ test('the memory cache has a fixed entry bound', async t => {
 });
 
 test('simultaneous identical refreshes coalesce and return independent objects', async t => {
-  let release;
-  const gate = new Promise(resolve => { release = resolve; });
+  const { promise: gate, resolve: release } = Promise.withResolvers();
   const w = setup(t, undefined, async ({ url }) => { await gate; return Response.json(report(url)); });
   const first = w.call(), second = w.call();
   await until(() => w.sent.length === 1);
@@ -227,8 +226,7 @@ test('simultaneous identical refreshes coalesce and return independent objects',
 });
 
 test('different simultaneous refreshes are bounded and excess calls do not reach Capy', async t => {
-  let release;
-  const gate = new Promise(resolve => { release = resolve; });
+  const { promise: gate, resolve: release } = Promise.withResolvers();
   const w = setup(t, undefined, async ({ url }) => { await gate; return Response.json(report(url)); });
   const pending = Array.from({ length: USAGE_LIMITS.inFlight }, (_, i) => w.call('capy_usage_overview', WINDOW, 'inflight_' + i));
   await until(() => w.sent.length === USAGE_LIMITS.inFlight);
@@ -393,8 +391,7 @@ test('the same timeout also bounds reading a response body', async t => {
 });
 
 test('operator scope and credential changes during refresh prevent returning or caching the old answer', async t => {
-  let release;
-  const gate = new Promise(resolve => { release = resolve; });
+  const { promise: gate, resolve: release } = Promise.withResolvers();
   const w = setup(t, undefined, async ({ url }) => { await gate; return Response.json(report(url)); });
   const pending = w.call();
   await until(() => w.sent.length === 1);
@@ -426,8 +423,7 @@ test('revoked grants cannot read a previously cached financial snapshot', async 
 });
 
 test('revocation while Capy is responding prevents returning the financial report', async t => {
-  let release;
-  const gate = new Promise(resolve => { release = resolve; });
+  const { promise: gate, resolve: release } = Promise.withResolvers();
   const w = setup(t, undefined, async ({ url }) => { await gate; return Response.json(report(url)); });
   const pending = w.call();
   await until(() => w.sent.length === 1);

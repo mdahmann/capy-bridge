@@ -3,12 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
 import { build, CONTRACT_SHA256, ContractError, DESCRIPTION_SHA256, generate, SOURCE, verify, writeContract } from '../tools/contract/generate.mjs';
 
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -93,8 +92,6 @@ test('the command line refuses to run without an input, and the pins are fixed i
   assert.equal(wrong.status, 1);
   assert.match(wrong.stderr, new RegExp('expected SHA-256 ' + DESCRIPTION_SHA256));
   assert.match(DESCRIPTION_SHA256 + CONTRACT_SHA256, /^[0-9a-f]{128}$/);
-  // The contract the suite is running against is the pinned one; the pretest step has already insisted on it.
-  assert.equal(sha(readFileSync(new URL('../contracts/contract.json', import.meta.url))), CONTRACT_SHA256);
 });
 
 test('the repository itself carries no API description and no generated contract', () => {
@@ -148,7 +145,6 @@ test('the pin check is part of the build itself, not only of the step before it'
   assert.doesNotThrow(() => verify());
   const source = readFileSync(new URL('../build.mjs', import.meta.url), 'utf8');
   assert.ok(source.indexOf('verify()') > 0 && source.indexOf('verify()') < source.indexOf('await build('));
-  assert.equal(existsSync(new URL('../contracts/contract.json', import.meta.url)), true);
 });
 
 test('the field policy keeps a field mandatory or removes it, whatever the description says, and never matches nothing', () => {

@@ -67,6 +67,17 @@ test('conversation metadata neither grants task authority nor replaces a valid w
     worker_id: build.worker_id, worker_token: build.worker_token,
     target_worker_id: research.worker_id, request_id: 'chat-correlation-001', prompt: 'Synthetic routing check',
   })).structuredContent;
+  const current = (await invoke(env, access, 'research-session', 'bridge_current_chat')).structuredContent;
+  assert.deepEqual(current.workers.map(w => w.worker_id), [research.worker_id]);
+  for (const secret of [build.worker_token, research.worker_token, job.job_id, 'Synthetic routing check'])
+    assert.equal(JSON.stringify(current).includes(secret), false);
+  const wrong = { worker_id: research.worker_id, worker_token: 'x'.repeat(43), job_id: job.job_id };
+  for (const [name, reason] of [['bridge_task_get', 'job_unavailable'], ['bridge_task_claim', 'job_not_claimable']]) {
+    const denied = await invoke(env, access, 'research-session', name, wrong);
+    assert.equal(denied.isError, true);
+    assert.equal(denied.structuredContent.error.code, reason);
+  }
+  assert.equal(env.DB.raw.prepare('SELECT state FROM crew_jobs').get().state, 'queued');
   const forged = await invoke(env, access, 'research-session', 'bridge_task_claim', {
     worker_id: research.worker_id, worker_token: build.worker_token, job_id: job.job_id,
   });
