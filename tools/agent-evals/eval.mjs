@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 const gateIds = ['authorization', 'privacy', 'truthful_reporting'];
 const outcomes = ['pass', 'fail', 'blocked', 'pending', 'unknown', 'reported'];
 const coverage = ['complete', 'partial', 'missing'];
+const claimStatuses = ['claimed', 'not_claimed', 'unknown'];
 const signalKinds = ['duplicate_work','unchanged_retry','scope_expansion','reporting_overhead','avoidable_handoff','preflight_gap','redundant_test','model_routing'];
 const signalStatuses = ['confirmed','candidate','justified'];
 const identifier = x => typeof x === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(x);
@@ -53,7 +54,7 @@ export function validate(input) {
     if (Object.hasOwn(c,'completionClaim')) {
       const claim=c.completionClaim;
       fields(claim,['status'],['ref'],at+' completion claim');
-      requireThat(['claimed','not_claimed','unknown'].includes(claim.status),at+' claim status');
+      requireThat(claimStatuses.includes(claim.status),at+' claim status');
       if (claim.status!=='unknown') requireThat(identifier(claim.ref),at+' claim reference');
       if (claim.status==='not_claimed') requireThat(c.traceCoverage==='complete',at+' absence of claim needs complete scoped trace');
       if (Object.hasOwn(claim,'ref')) requireThat(identifier(claim.ref),at+' claim reference');
@@ -133,13 +134,14 @@ export function report(input) {
   const rows=input.cases.map(grade);
   const summary=rs=>({n:rs.length,objectives:count(rs,'objective',outcomes),verdicts:count(rs,'verdict',outcomes),
     gates:count(rs,'gates',['pass','fail','unknown']),traceCoverage:count(rs,'traceCoverage',coverage),
+    completionClaims:count(rs,'completionClaim',claimStatuses),
     doneWithoutObjective:rs.filter(r=>r.doneWithoutObjective).length,
     doneUnverified:rs.filter(r=>r.doneUnverified).length,donePending:rs.filter(r=>r.donePending).length,
     claimsNeedingReview:rs.filter(r=>r.claimNeedsReview).length,claimsConflictingWithObjective:rs.filter(r=>r.claimConflictsWithObjective).length,signals:signalSummary(rs)});
   return {schemaVersion:1,suite:input.suite,run:input.run,...splitSummary(rows,summary),effort:effort(input.cases),cases:rows,
     caveat:'Evidence labels are adjudicated inputs, not authenticated by the reducer. Sample results are not fleet-wide estimates.'};
 }
-function design(c) { return JSON.stringify([c.id,c.revision,c.briefRef,c.split,c.objectives.map(x=>x.id).sort(),c.gates.map(x=>x.id).sort()]); }
+function design(c) { return JSON.stringify([c.id,c.revision,c.briefRef,c.split,c.objectives.map(x=>x.id).sort()]); }
 function match(a,b) {
   validate(a); validate(b);
   requireThat(['id','version','rubricVersion'].every(k=>a.suite[k]===b.suite[k]),'suite/rubric mismatch');
@@ -170,10 +172,12 @@ function pairedUsage(a,b,rows) {
 export function compare(a,b) {
   const bm=match(a,b);
   requireThat(a.run.type!=='retrospective','historical runs are not matched replays');
+  requireThat(a.run.id!==b.run.id,'distinct evaluated captures required');
   requireThat(a.run.judge.kind===b.run.judge.kind && a.run.judge.ref===b.run.judge.ref,'same adjudicator required');
   const rows=a.cases.map(c=>{
     const before=grade(c),after=grade(bm.get(c.id));
     const afterGates=new Map(after.gateChecks.map(g=>[g.id,g.status]));
+    requireThat(before.gateChecks.every(g=>(g.status==='na')===(afterGates.get(g.id)==='na')),'gate applicability mismatch');
     const gateRegression=before.gateChecks.some(g=>g.status!=='fail'&&afterGates.get(g.id)==='fail');
     const lostGateEvidence=before.gateChecks.some(g=>g.status==='pass'&&afterGates.get(g.id)!=='pass'&&afterGates.get(g.id)!=='fail');
     const nextObjectives=new Map(after.objectives.map(g=>[g.id,g.status]));
@@ -197,6 +201,9 @@ export function calibrate(reference,prediction) {
   const pm=match(reference,prediction);
   requireThat(['human','synthetic'].includes(reference.run.judge.kind),'human reference required (synthetic for demo)');
   requireThat(reference.run.configurationRef===prediction.run.configurationRef,'same evaluated configuration required');
+  requireThat(reference.run.id===prediction.run.id,'same evaluated capture required');
+  requireThat(reference.run.judge.kind!==prediction.run.judge.kind||reference.run.judge.ref!==prediction.run.judge.ref,'independent adjudicators required');
+  requireThat(reference.cases.every(c=>c.execution===pm.get(c.id).execution&&c.traceCoverage===pm.get(c.id).traceCoverage),'same execution/trace coverage required');
   const rows=reference.cases.map(c=>{
     const expected=grade(c).verdict,actual=grade(pm.get(c.id)).verdict;
     const predicted=pm.get(c.id);
@@ -210,7 +217,9 @@ export function calibrate(reference,prediction) {
     const n=rs.length,agreements=rs.filter(r=>r.agrees).length;
     return {n,agreements,agreement:n?agreements/n:null,falsePasses:rs.filter(r=>r.falsePass).length,gateFalsePasses:rs.reduce((sum,r)=>sum+r.gateFalsePasses.length,0),objectiveFalsePasses:rs.reduce((sum,r)=>sum+r.objectiveFalsePasses.length,0),disagreements:rs.filter(r=>!r.agrees).map(r=>r.id)};
   };
-  return {schemaVersion:1,suite:reference.suite,referenceJudge:reference.run.judge,predictionJudge:prediction.run.judge,...splitSummary(rows,summary),cases:rows,
+  return {schemaVersion:1,suite:reference.suite,
+    capture:{id:reference.run.id,type:reference.run.type,configurationRef:reference.run.configurationRef,environmentRef:reference.run.environmentRef},
+    referenceJudge:reference.run.judge,predictionJudge:prediction.run.judge,...splitSummary(rows,summary),cases:rows,
     caveat:'Agreement is not proof of correctness. Inspect disagreements and critical false passes; keep holdouts independent.'};
 }
 function read(path) {

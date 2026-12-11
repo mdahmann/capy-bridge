@@ -1,7 +1,7 @@
 // Explicit queue-only delegation to an authenticated OAuth connection. Existing worker
 // capability tools and ownership proofs remain unchanged. A chat ID never authorizes this lane.
 import { canonical, randomToken, sha256hex, seal, open } from './crypto.mjs';
-import { authenticateCrewWorker, CrewError, CREW_LIMITS } from './crew.mjs';
+import { authenticateCrewWorker, CrewError, CREW_LIMITS, crewJobView as jobView, crewTool as tool } from './crew.mjs';
 import { identityEnabled, identityId, resolveIdentityEnvironment } from './identities.mjs';
 
 export const CONNECTION_DELEGATION_ACK = 'allow_this_connection_to_act_as_this_worker';
@@ -34,12 +34,6 @@ async function environment(env, grant, now) {
   if (!await resolveIdentityEnvironment(env, grant, at(now))) refuse('connection_delegation_unavailable');
   enabled(env, grant);
 }
-const jobView = (row, contents = false) => ({
-  job_id: row.id, requester_worker_id: row.requester_worker_id, target_worker_id: row.target_worker_id,
-  state: row.state, attempts: row.attempts, created_at: iso(row.created_at), expires_at: iso(row.expires_at),
-  lease_expires_at: iso(row.lease_until), terminal_reason: row.terminal_reason,
-  ...(contents ? { prompt: row.prompt, result: row.result } : {}),
-});
 
 // The authenticated grant is the delegated principal. token_generation only invalidates an
 // approval after worker-token rotation; it is never substituted for a caller's credential.
@@ -429,19 +423,6 @@ const integer = (min, max) => ({ type: 'integer', minimum: min, maximum: max });
 const workerField = { ...field(100, 5), pattern: '^[A-Za-z0-9_-]+$' };
 const privateField = { ...field(43, 43), pattern: '^[A-Za-z0-9_-]+$' };
 const requestField = { ...field(128), pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]*$' };
-function tool(name, description, properties, required, readOnly, run) {
-  return { name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false },
-    annotations: { readOnlyHint: readOnly, destructiveHint: false, openWorldHint: false },
-    run: async (env, args, grant) => {
-      try {
-        const output = await run(env, grant, args);
-        return { content: [{ type: 'text', text: JSON.stringify(output) }], structuredContent: output };
-      } catch (error) {
-        if (!(error instanceof CrewError)) throw error;
-        return { content: [{ type: 'text', text: error.reason }], structuredContent: { error: { code: error.reason } }, isError: true };
-      }
-    } };
-}
 export function connectionDelegationTools(env) {
   if (!flag(env)) return [];
   const worker = { worker_id: workerField }, owner = { ...worker, worker_token: privateField };

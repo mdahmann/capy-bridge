@@ -21,7 +21,6 @@ function configured() {
   const env = { ...environment(), CAPY_TUNDRA_CREW_API_KEY: 'crew_tundra_test', CAPY_KIWI_API_KEY: 'kiwi_test',
     CAPY_KIWI_CREW_API_KEY: 'crew_kiwi_test', CAPY_USAGE_ENABLED: 'true', CAPY_USAGE_SCOPE_JSON: '{"mode":"fleet"}',
     BRIDGE_PROFILE_ENABLED: 'true', OWNERSHIP_NAMESPACE: 'same_organization' };
-  env.DB.raw.exec(schema);
   env.BRIDGE_IDENTITIES_JSON = JSON.stringify(profiles(env));
   return env;
 }

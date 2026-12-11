@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { environment } from './d1.mjs';
 import { crewStatus } from '../src/crew-status.mjs';
 import { registerCrewWorker, enqueueCrewJob, claimCrewJob, finishCrewJob } from '../src/crew.mjs';
@@ -9,8 +8,6 @@ const NOW = Date.now(), DAY = 86_400_000, GRANT = 'grant_status_own', OTHER = 'g
 const identity = worker => ({ worker_id: worker.worker_id, worker_token: worker.worker_token });
 function setup(t) {
   const env = { ...environment(), DOT_ROUTING_ENABLED: 'true' };
-  env.DB.raw.exec(readFileSync(new URL('../crew-schema.sql', import.meta.url), 'utf8'));
-  env.DB.raw.exec(readFileSync(new URL('../crew-events-schema.sql', import.meta.url), 'utf8'));
   for (const grant of [GRANT, OTHER]) {
     env.DB.raw.prepare('INSERT INTO oauth_tokens (hash, kind, client_id, grant_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(grant, 'access', 'status_client', grant, NOW, NOW + 2 * DAY);

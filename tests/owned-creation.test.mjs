@@ -23,7 +23,6 @@ async function fixture(t) {
       chatgpt: { name: 'ChatGPT', credential_binding: 'CHATGPT_CAPY_KEY', actor_id: 'actor_chatgpt', target: 'tundra', project_ids: [PROJECT], enabled: true },
       tundra: { name: 'Tundra', credential_binding: 'TUNDRA_CAPY_KEY', actor_id: 'actor_tundra', target: 'tundra', project_ids: [PROJECT], enabled: true },
     }) };
-  for (const path of ['../ownership-schema.sql', '../owned-creation-schema.sql']) root.DB.raw.exec(readFileSync(new URL(path, import.meta.url), 'utf8'));
   t.after(() => root.DB.raw.close());
   const at = Date.now();
   for (const id of ['chatgpt', 'tundra']) {

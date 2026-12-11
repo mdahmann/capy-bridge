@@ -30,7 +30,6 @@ const profiles = () => ({
 async function fixture(t, ownership = false) {
   const root = { ...environment(), KIWI_KEY: 'kiwi_fixture', KIWI_CREW_KEY: 'kiwi_crew_fixture',
     BRIDGE_IDENTITIES_JSON: JSON.stringify(profiles()), OWNERSHIP_ENABLED: ownership ? 'true' : 'false', OWNERSHIP_NAMESPACE: 'org_fixture' };
-  root.DB.raw.exec(readFileSync(new URL('../ownership-schema.sql', import.meta.url), 'utf8'));
   const w = { root, now: Date.now(), calls: [], messages: [], issues: [], comments: {}, apiCalls: [] };
   t.mock.method(Date, 'now', () => w.now);
   t.mock.method(console, 'log', () => {});

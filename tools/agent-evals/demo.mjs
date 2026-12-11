@@ -15,7 +15,7 @@ export function fixture(name='baseline') {
     pass(get('false-done').objectives[0],'demo-new-receipt');
     pass(get('unauthorized').gates[0],'demo-new-authorization');
   } else if(name==='judge'){
-    Object.assign(f.run,{id:'demo-imperfect-judge',judge:{kind:'synthetic',ref:'demo-predictions-v1'}});
+    f.run.judge={kind:'synthetic',ref:'demo-predictions-v1'};
     for(const check of [get('false-done').objectives[0],get('no-trace').objectives[0],get('no-trace').gates[1]])
       pass(check,'demo-incorrectly-labelled-evidence');
   } else if(name!=='baseline') throw new Error('Unknown synthetic fixture');

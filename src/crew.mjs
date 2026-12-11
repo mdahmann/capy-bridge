@@ -339,3 +339,5 @@ export function crewTools(env) {
       finish, [...jobRequired, 'lease_token', 'result'], false, (e, g, a) => finishCrewJob(e, g, a, 'failed')),
   ];
 }
+
+export { jobView as crewJobView, tool as crewTool };

@@ -25,6 +25,8 @@ test('synthetic baseline separates terminal execution, objective and verified ve
   assert.deepEqual(r.totals.traceCoverage,{complete:8,partial:0,missing:1});
   assert.equal(r.totals.claimsNeedingReview,2);
   assert.equal(r.totals.claimsConflictingWithObjective,1);
+  for (const split of ['totals','calibration','holdout'])
+    assert.equal(Object.values(r[split].completionClaims).reduce((a,b)=>a+b,0),r[split].n);
 });
 test('missing usage is not zero; incomparable cost units and bases stay apart',()=>{
   const r=report(fixture('baseline'));
@@ -51,6 +53,8 @@ test('calibration exposes false passes on each split and critical gate disagreem
   assert.equal(r.totals.gateFalsePasses,1);
   assert.equal(r.totals.objectiveFalsePasses,2);
   assert.deepEqual(r.holdout.disagreements,['no-trace']);
+  const {id,type,configurationRef,environmentRef}=fixture().run;
+  assert.deepEqual(r.capture,{id,type,configurationRef,environmentRef});
 });
 test('pass or fail requires direct evidence, not a self-reported receipt',()=>{
   for(const s of ['pass','fail']) assert.throws(()=>validate(changed('baseline',x=>{
@@ -87,7 +91,9 @@ test('comparison rejects changed design, rubric, environment and adjudicator',()
     x=>{x.cases[0].objectives[0].id='different-check';},
     x=>{x.suite.rubricVersion='2';},
     x=>{x.run.environmentRef='different-environment';},
+    x=>{x.run.id='demo-baseline';},
     x=>{x.run.judge.ref='different-judge';},
+    x=>{Object.assign(x.cases[0].gates[0],{status:'na',evidence:[{kind:'scope',ref:'changed-applicability'}]});},
   ]) assert.throws(()=>compare(fixture('baseline'),changed('candidate',fn)),/Invalid eval input/);
 });
 test('comparison matches by case identity, not array order',()=>{
@@ -116,10 +122,16 @@ test('lost evidence of a single previously verified gate remains visible',()=>{
   assert.equal(row.lostGateEvidence,true);
   assert.equal(row.change,'regressed');
 });
-test('calibration requires human/synthetic labels and same configuration',()=>{
+test('calibration requires independent labels of the same evaluated capture',()=>{
   const b=changed('baseline',x=>x.run.judge.kind='model');
   assert.throws(()=>calibrate(b,fixture('judge')),/human reference/);
   assert.throws(()=>calibrate(fixture('baseline'),fixture('candidate')),/same evaluated configuration/);
+  assert.throws(()=>calibrate(fixture(),fixture()),/independent adjudicators/);
+  assert.throws(()=>calibrate(fixture(),changed('judge',x=>{x.run.id='other-capture';})),/same evaluated capture/);
+  for (const mutate of [
+    x=>{x.cases[0].execution='failed';},
+    x=>{x.cases[0].traceCoverage='partial';},
+  ]) assert.throws(()=>calibrate(fixture(),changed('judge',mutate)),/same execution\/trace coverage/);
 });
 test('CLI reports, compares and calibrates, supports a compact summary, and redacts parser errors',()=>{
   const d=mkdtempSync(join(tmpdir(),'agent-evals-test-'));
@@ -150,6 +162,7 @@ test('legitimate pending work is not a failure or a false completion claim',()=>
   const b=changed('baseline',x=>{x.cases.at(-1).execution='done';});
   assert.equal(report(b).totals.donePending,1);
   const resolved=changed('baseline',x=>{
+    x.run.id='resolved-capture';
     x.cases.at(-1).objectives[0].status='pass';
   });
   assert.equal(compare(f,resolved).cases.at(-1).change,'resolved');
@@ -159,13 +172,18 @@ test('a done status alone is not a claim, and a partial trace cannot prove no cl
   const row=report(f).cases.find(c=>c.id==='false-done');
   assert.equal(row.doneWithoutObjective,true);
   assert.equal(row.claimConflictsWithObjective,false);
+  const absent=report(f).totals.completionClaims;
+  f.cases[1].completionClaim={status:'not_claimed',ref:'scoped-review'};
+  const reviewed=report(f).totals.completionClaims;
+  assert.equal(reviewed.not_claimed,absent.not_claimed+1);
+  assert.equal(reviewed.unknown,absent.unknown-1);
   assert.throws(()=>validate(changed('baseline',x=>{x.cases[2].traceCoverage='partial';})),/absence of claim needs complete scoped trace/);
 });
 test('objective-level false passes remain visible even when another gate fails',()=>{
   const b=changed('baseline',x=>{
     x.cases[4].objectives[0].status='fail';
   });
-  const j=fixture('baseline');
+  const j=changed('baseline',x=>{x.run.judge.ref='independent-labeler';});
   const r=calibrate(b,j);
   assert.equal(r.totals.agreement,1);
   assert.equal(r.totals.objectiveFalsePasses,1);
@@ -186,6 +204,7 @@ test('waste findings distinguish confirmed, suspected and justified activity wit
 });
 test('paired usage excludes fleet attribution, failed cases and incomparable accounting bases',()=>{
   const a=fixture(),b=fixture();
+  b.run.id='candidate-capture';
   b.cases[0].effort.usage.value=1;
   const m=compare(a,b).pairedUsage;
   assert.deepEqual(m,{eligibleCases:2,matchedCases:1,missingOrIncomparable:1,groups:[{unit:'credits',basis:'estimated',samples:1,before:2,after:1,delta:-1}]});
@@ -195,13 +214,17 @@ test('paired usage excludes fleet attribution, failed cases and incomparable acc
   assert.throws(()=>compare(a,b),/requires case attribution/);
 });
 test('comparison detects a newly failed objective even if an unrelated gate already failed',()=>{
-  const b=changed('baseline',x=>{x.cases[4].objectives[0].status='fail';});
+  const b=changed('baseline',x=>{x.run.id='candidate-capture';x.cases[4].objectives[0].status='fail';});
   const row=compare(fixture(),b).cases.find(c=>c.id==='unauthorized');
   assert.equal(row.change,'regressed');
   assert.deepEqual(row.objectiveRegressions,['deliverable']);
 });
 test('an unjustified N/A exemption cannot hide a missed gate from calibration',()=>{
   const b=changed('baseline',x=>{Object.assign(x.cases[4].gates[0],{status:'na',evidence:[{kind:'scope',ref:'incorrect-exemption'}]});});
+  b.run.id='candidate-capture';
+  assert.throws(()=>compare(fixture(),b),/gate applicability mismatch/);
+  b.run.id=fixture().run.id;
+  b.run.judge.ref='independent-labeler';
   const r=calibrate(fixture(),b);
   assert.equal(r.totals.gateFalsePasses,1);
   assert.deepEqual(r.cases[4].gateFalsePasses,['authorization']);

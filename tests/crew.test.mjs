@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { environment } from './d1.mjs';
+import { environment, setDatabaseClock } from './d1.mjs';
 import { CREW_LIMITS, CrewError, crewTools, registerCrewWorker, listCrewWorkers, renewCrewWorker, renewCrewLease, authenticateCrewWorker, activeCrewWorker,
   enqueueCrewJob, listCrewJobs, getCrewJob, claimCrewJob, finishCrewJob, revokeCrewWorker, maintainCrew,
   crewNotificationEligible } from '../src/crew.mjs';
@@ -11,14 +10,7 @@ function setup() {
   const env = { ...environment(), DOT_ROUTING_ENABLED: 'true' };
   // These unit cases use a fixed logical epoch; execution-time SQL fences must
   // see the same clock. Later explicit call times still win via MAX(now, SQL now).
-  env.DB.raw.function('strftime', (format, value) => {
-    assert.equal(value, 'now');
-    if (format === '%s') return String(Math.floor(NOW / 1000));
-    assert.equal(format, '%f');
-    const at = new Date(NOW);
-    return `${String(at.getUTCSeconds()).padStart(2, '0')}.${String(at.getUTCMilliseconds()).padStart(3, '0')}`;
-  });
-  env.DB.raw.exec(readFileSync(new URL('../crew-schema.sql', import.meta.url), 'utf8'));
+  setDatabaseClock(env.DB, () => NOW);
   for (const grant of [GRANT, 'grant_other']) {
     env.DB.raw.prepare('INSERT INTO oauth_tokens (hash, kind, client_id, grant_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(grant, 'access', 'client_test', grant, NOW, NOW + 172800000);

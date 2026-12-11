@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { environment } from './d1.mjs';
+import { environment, setDatabaseClock } from './d1.mjs';
 import { identityEnvironment, connection } from './identity-fixtures.mjs';
 import { workerReadiness } from '../src/worker-readiness.mjs';
 import { delegateConnection, CONNECTION_DELEGATION_ACK } from '../src/crew-connection-delegation.mjs';
@@ -21,13 +21,7 @@ function setup(t, { delegation = true, schema = true } = {}) {
   const env = { ...environment(), DOT_ROUTING_ENABLED: 'true', OWNERSHIP_ENABLED: 'false' };
   if (delegation) env[FLAG] = 'true';
   if (schema) env.DB.raw.exec(readFileSync(new URL('../crew-connection-delegation-schema.sql', import.meta.url), 'utf8'));
-  env.DB.raw.function('strftime', (format, value) => {
-    assert.equal(value, 'now');
-    if (format === '%s') return String(Math.floor(clock.now / 1000));
-    assert.equal(format, '%f');
-    const at = new Date(clock.now);
-    return `${String(at.getUTCSeconds()).padStart(2, '0')}.${String(at.getUTCMilliseconds()).padStart(3, '0')}`;
-  });
+  setDatabaseClock(env.DB, () => clock.now);
   for (const grant of [GRANT, OTHER]) {
     env.DB.raw.prepare('INSERT INTO oauth_tokens (hash,kind,client_id,grant_id,created_at,expires_at) VALUES (?,?,?,?,?,?)')
       .run('secret-token-hash-' + grant, 'access', 'readiness-client', grant, NOW, NOW + DAY);
