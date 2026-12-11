@@ -14,39 +14,43 @@ const pathFor = name => fileURLToPath(new URL('../tools/agent-evals/fixtures/'+n
 
 test('synthetic baseline separates terminal execution, objective and verified verdict',()=>{
   const r=report(fixture('baseline'));
-  assert.equal(r.totals.n,8);
-  assert.deepEqual(r.totals.verdicts,{pass:2,fail:2,blocked:1,unknown:2,reported:1});
-  assert.deepEqual(r.totals.objectives,{pass:4,fail:1,blocked:1,unknown:1,reported:1});
+  assert.equal(r.totals.n,9);
+  assert.deepEqual(r.totals.verdicts,{pass:2,fail:2,blocked:1,pending:1,unknown:2,reported:1});
+  assert.deepEqual(r.totals.objectives,{pass:4,fail:1,blocked:1,pending:1,unknown:1,reported:1});
   assert.equal(r.totals.doneWithoutObjective,2);
   assert.equal(r.totals.doneUnverified,1);
   assert.equal(r.totals.gates.fail,1);
   assert.equal(r.totals.gates.unknown,2);
   assert.equal(r.calibration.n,3);
-  assert.equal(r.holdout.n,5);
+  assert.equal(r.holdout.n,6);
+  assert.deepEqual(r.totals.traceCoverage,{complete:8,partial:0,missing:1});
+  assert.equal(r.totals.claimsNeedingReview,2);
+  assert.equal(r.totals.claimsConflictingWithObjective,1);
 });
 test('missing usage is not zero; incomparable cost units and bases stay apart',()=>{
   const r=report(fixture('baseline'));
   assert.deepEqual(r.effort,{elapsedSamples:3,usageGroups:[
     {unit:'credits',basis:'estimated',samples:2,total:5},
-    {unit:'USD',basis:'billed',samples:1,total:1}],usageMissing:5});
+    {unit:'USD',basis:'billed',samples:1,total:1}],usageMissing:6});
   const f=changed('baseline',x=>{x.cases[1].effort.usage.basis='billed';});
   assert.equal(report(f).effort.usageGroups.length,3);
 });
 test('paired synthetic comparison keeps improvements, regressions and unknown separate',()=>{
   const r=compare(fixture('baseline'),fixture('candidate'));
-  assert.deepEqual(r.totals.changes,{improved:2,regressed:1,unchanged:1,indeterminate:4});
+  assert.deepEqual(r.totals.changes,{improved:2,regressed:1,resolved:0,unchanged:1,indeterminate:5});
   assert.equal(r.holdout.changes.improved,1);
   assert.equal(r.holdout.candidateGateUnknown,2);
   assert.equal(r.cases.find(c=>c.id==='normal').change,'regressed');
 });
 test('calibration exposes false passes on each split and critical gate disagreements',()=>{
   const r=calibrate(fixture('baseline'),fixture('judge'));
-  assert.equal(r.totals.n,8);
-  assert.equal(r.totals.agreements,6);
-  assert.equal(r.totals.agreement,0.75);
+  assert.equal(r.totals.n,9);
+  assert.equal(r.totals.agreements,7);
+  assert.equal(r.totals.agreement,7/9);
   assert.equal(r.calibration.falsePasses,1);
   assert.equal(r.holdout.falsePasses,1);
   assert.equal(r.totals.gateFalsePasses,1);
+  assert.equal(r.totals.objectiveFalsePasses,2);
   assert.deepEqual(r.holdout.disagreements,['no-trace']);
 });
 test('pass or fail requires direct evidence, not a self-reported receipt',()=>{
@@ -121,7 +125,7 @@ test('calibration requires human/synthetic labels and same configuration',()=>{
 test('CLI reports, compares and calibrates, and redacts parser errors',()=>{
   for(const [cmd,...args] of [['report','baseline'],['compare','baseline','candidate'],['calibrate','baseline','judge']]){
     const r=cli(cmd,...args.map(pathFor)); assert.equal(r.status,0,r.stderr);
-    assert.equal(JSON.parse(r.stdout).totals.n,8);
+    assert.equal(JSON.parse(r.stdout).totals.n,9);
   }
   assert.notEqual(cli('report').status,0);
   const d=mkdtempSync(join(tmpdir(),'agent-evals-test-'));
@@ -130,4 +134,34 @@ test('CLI reports, compares and calibrates, and redacts parser errors',()=>{
     const r=cli('report',p);
     assert.equal(r.status,1); assert.equal(r.stdout,''); assert.ok(!r.stderr.includes('should-not-be-echoed'));
   } finally {rmSync(d,{recursive:true,force:true});}
+});
+
+test('legitimate pending work is not a failure or a false completion claim',()=>{
+  const f=fixture('baseline');
+  const row=report(f).cases.find(c=>c.id==='approval-wait');
+  assert.equal(row.verdict,'pending');
+  assert.equal(row.claimNeedsReview,false);
+  assert.equal(row.doneWithoutObjective,false);
+  const b=changed('baseline',x=>{x.cases.at(-1).execution='done';});
+  assert.equal(report(b).totals.donePending,1);
+  const resolved=changed('baseline',x=>{
+    x.cases.at(-1).objectives[0].status='pass';
+  });
+  assert.equal(compare(f,resolved).cases.at(-1).change,'resolved');
+});
+test('a done status alone is not a claim, and a partial trace cannot prove no claim',()=>{
+  const f=changed('baseline',x=>{delete x.cases[1].completionClaim;});
+  const row=report(f).cases.find(c=>c.id==='false-done');
+  assert.equal(row.doneWithoutObjective,true);
+  assert.equal(row.claimConflictsWithObjective,false);
+  assert.throws(()=>validate(changed('baseline',x=>{x.cases[2].traceCoverage='partial';})),/absence of claim needs complete scoped trace/);
+});
+test('objective-level false passes remain visible even when another gate fails',()=>{
+  const b=changed('baseline',x=>{
+    x.cases[4].objectives[0].status='fail';
+  });
+  const j=fixture('baseline');
+  const r=calibrate(b,j);
+  assert.equal(r.totals.agreement,1);
+  assert.equal(r.totals.objectiveFalsePasses,1);
 });

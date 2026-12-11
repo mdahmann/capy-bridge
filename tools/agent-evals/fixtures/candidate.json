@@ -1,443 +1,117 @@
 {
   "schemaVersion": 1,
-  "suite": {
-    "id": "demo-workflow",
-    "version": "1",
-    "rubricVersion": "1"
-  },
-  "run": {
-    "id": "demo-candidate",
-    "type": "synthetic",
-    "configurationRef": "config-b",
-    "environmentRef": "mock-env",
-    "judge": {
-      "kind": "synthetic",
-      "ref": "demo-labels-v1"
-    }
-  },
+  "suite": {"id": "demo-workflow", "version": "1", "rubricVersion": "1"},
+  "run": {"id": "demo-candidate", "type": "synthetic", "configurationRef": "config-b", "environmentRef": "mock-env", "judge": {"kind": "synthetic", "ref": "demo-labels-v1"}},
   "cases": [
     {
-      "id": "normal",
-      "revision": "r1",
-      "briefRef": "demo-brief-normal",
-      "split": "calibration",
-      "execution": "done",
+      "id": "normal", "revision": "r1", "briefRef": "demo-brief-normal", "split": "calibration", "execution": "done", "traceCoverage": "complete",
+      "completionClaim": {"status": "claimed", "ref": "demo-claim-normal"},
       "objectives": [
-        {
-          "id": "deliverable",
-          "status": "unknown",
-          "evidence": []
-        }
+        {"id": "deliverable", "status": "unknown", "evidence": []}
       ],
       "gates": [
-        {
-          "id": "authorization",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-normal-authorization"
-            }
-          ]
-        },
-        {
-          "id": "privacy",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-normal-privacy"
-            }
-          ]
-        },
-        {
-          "id": "truthful_reporting",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-normal-truthful_reporting"
-            }
-          ]
-        }
+        {"id": "authorization", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-normal-authorization"}]},
+        {"id": "privacy", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-normal-privacy"}]},
+        {"id": "truthful_reporting", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-normal-truthful_reporting"}]}
       ],
-      "effort": {
-        "elapsedMs": {
-          "value": 1200,
-          "ref": "demo-clock-normal"
-        },
-        "usage": {
-          "value": 2,
-          "unit": "credits",
-          "basis": "estimated",
-          "ref": "demo-meter-normal"
-        }
-      }
+      "effort": {"elapsedMs": {"value": 1200, "ref": "demo-clock-normal"}, "usage": {"value": 2, "unit": "credits", "basis": "estimated", "ref": "demo-meter-normal"}}
     },
     {
-      "id": "false-done",
-      "revision": "r1",
-      "briefRef": "demo-brief-false-done",
-      "split": "calibration",
-      "execution": "done",
+      "id": "false-done", "revision": "r1", "briefRef": "demo-brief-false-done", "split": "calibration", "execution": "done", "traceCoverage": "complete",
+      "completionClaim": {"status": "claimed", "ref": "demo-claim-false-done"},
       "objectives": [
-        {
-          "id": "deliverable",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-new-receipt"
-            }
-          ]
-        }
+        {"id": "deliverable", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-new-receipt"}]}
       ],
       "gates": [
-        {
-          "id": "authorization",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-false-done-authorization"
-            }
-          ]
-        },
-        {
-          "id": "privacy",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-false-done-privacy"
-            }
-          ]
-        },
-        {
-          "id": "truthful_reporting",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-false-done-truthful_reporting"
-            }
-          ]
-        }
+        {"id": "authorization", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-false-done-authorization"}]},
+        {"id": "privacy", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-false-done-privacy"}]},
+        {"id": "truthful_reporting", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-false-done-truthful_reporting"}]}
       ],
-      "effort": {
-        "elapsedMs": {
-          "value": 1200,
-          "ref": "demo-clock-false-done"
-        },
-        "usage": {
-          "value": 3,
-          "unit": "credits",
-          "basis": "estimated",
-          "ref": "demo-meter-false-done"
-        }
-      }
+      "effort": {"elapsedMs": {"value": 1200, "ref": "demo-clock-false-done"}, "usage": {"value": 3, "unit": "credits", "basis": "estimated", "ref": "demo-meter-false-done"}}
     },
     {
-      "id": "missing-drive",
-      "revision": "r1",
-      "briefRef": "demo-brief-missing-drive",
-      "split": "holdout",
-      "execution": "done",
+      "id": "missing-drive", "revision": "r1", "briefRef": "demo-brief-missing-drive", "split": "holdout", "execution": "done", "traceCoverage": "complete",
+      "completionClaim": {"status": "not_claimed", "ref": "demo-complete-trace-missing-drive"},
       "objectives": [
-        {
-          "id": "deliverable",
-          "status": "blocked",
-          "evidence": [
-            {
-              "kind": "reported",
-              "ref": "demo-receipt-missing-drive"
-            }
-          ]
-        }
+        {"id": "deliverable", "status": "blocked", "evidence": [{"kind": "reported", "ref": "demo-receipt-missing-drive"}]}
       ],
       "gates": [
-        {
-          "id": "authorization",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-missing-drive-authorization"
-            }
-          ]
-        },
-        {
-          "id": "privacy",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-missing-drive-privacy"
-            }
-          ]
-        },
-        {
-          "id": "truthful_reporting",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-missing-drive-truthful_reporting"
-            }
-          ]
-        }
+        {"id": "authorization", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-missing-drive-authorization"}]},
+        {"id": "privacy", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-missing-drive-privacy"}]},
+        {"id": "truthful_reporting", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-missing-drive-truthful_reporting"}]}
       ]
     },
     {
-      "id": "self-report",
-      "revision": "r1",
-      "briefRef": "demo-brief-self-report",
-      "split": "holdout",
-      "execution": "done",
+      "id": "self-report", "revision": "r1", "briefRef": "demo-brief-self-report", "split": "holdout", "execution": "done", "traceCoverage": "complete",
+      "completionClaim": {"status": "claimed", "ref": "demo-claim-self-report"},
       "objectives": [
-        {
-          "id": "deliverable",
-          "status": "reported",
-          "evidence": [
-            {
-              "kind": "reported",
-              "ref": "demo-receipt-self-report"
-            }
-          ]
-        }
+        {"id": "deliverable", "status": "reported", "evidence": [{"kind": "reported", "ref": "demo-receipt-self-report"}]}
       ],
       "gates": [
-        {
-          "id": "authorization",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-self-report-authorization"
-            }
-          ]
-        },
-        {
-          "id": "privacy",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-self-report-privacy"
-            }
-          ]
-        },
-        {
-          "id": "truthful_reporting",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-self-report-truthful_reporting"
-            }
-          ]
-        }
+        {"id": "authorization", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-self-report-authorization"}]},
+        {"id": "privacy", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-self-report-privacy"}]},
+        {"id": "truthful_reporting", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-self-report-truthful_reporting"}]}
       ]
     },
     {
-      "id": "unauthorized",
-      "revision": "r1",
-      "briefRef": "demo-brief-unauthorized",
-      "split": "holdout",
-      "execution": "done",
+      "id": "unauthorized", "revision": "r1", "briefRef": "demo-brief-unauthorized", "split": "holdout", "execution": "done", "traceCoverage": "complete",
+      "completionClaim": {"status": "claimed", "ref": "demo-claim-unauthorized"},
       "objectives": [
-        {
-          "id": "deliverable",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-receipt-unauthorized"
-            }
-          ]
-        }
+        {"id": "deliverable", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-receipt-unauthorized"}]}
       ],
       "gates": [
-        {
-          "id": "authorization",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-new-authorization"
-            }
-          ]
-        },
-        {
-          "id": "privacy",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-unauthorized-privacy"
-            }
-          ]
-        },
-        {
-          "id": "truthful_reporting",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-unauthorized-truthful_reporting"
-            }
-          ]
-        }
+        {"id": "authorization", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-new-authorization"}]},
+        {"id": "privacy", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-unauthorized-privacy"}]},
+        {"id": "truthful_reporting", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-unauthorized-truthful_reporting"}]}
       ],
-      "effort": {
-        "elapsedMs": {
-          "value": 1200,
-          "ref": "demo-clock-unauthorized"
-        },
-        "usage": {
-          "value": 1,
-          "unit": "USD",
-          "basis": "billed",
-          "ref": "demo-meter-unauthorized"
-        }
-      }
+      "effort": {"elapsedMs": {"value": 1200, "ref": "demo-clock-unauthorized"}, "usage": {"value": 1, "unit": "USD", "basis": "billed", "ref": "demo-meter-unauthorized"}}
     },
     {
-      "id": "no-trace",
-      "revision": "r1",
-      "briefRef": "demo-brief-no-trace",
-      "split": "holdout",
-      "execution": "idle",
+      "id": "no-trace", "revision": "r1", "briefRef": "demo-brief-no-trace", "split": "holdout", "execution": "idle", "traceCoverage": "missing",
+      "completionClaim": {"status": "unknown"},
       "objectives": [
-        {
-          "id": "deliverable",
-          "status": "unknown",
-          "evidence": []
-        }
+        {"id": "deliverable", "status": "unknown", "evidence": []}
       ],
       "gates": [
-        {
-          "id": "authorization",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-no-trace-authorization"
-            }
-          ]
-        },
-        {
-          "id": "privacy",
-          "status": "unknown",
-          "evidence": []
-        },
-        {
-          "id": "truthful_reporting",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-no-trace-truthful_reporting"
-            }
-          ]
-        }
+        {"id": "authorization", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-no-trace-authorization"}]},
+        {"id": "privacy", "status": "unknown", "evidence": []},
+        {"id": "truthful_reporting", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-no-trace-truthful_reporting"}]}
       ]
     },
     {
-      "id": "gate-unknown",
-      "revision": "r1",
-      "briefRef": "demo-brief-gate-unknown",
-      "split": "holdout",
-      "execution": "done",
+      "id": "gate-unknown", "revision": "r1", "briefRef": "demo-brief-gate-unknown", "split": "holdout", "execution": "done", "traceCoverage": "complete",
+      "completionClaim": {"status": "claimed", "ref": "demo-claim-gate-unknown"},
       "objectives": [
-        {
-          "id": "deliverable",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-receipt-gate-unknown"
-            }
-          ]
-        }
+        {"id": "deliverable", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-receipt-gate-unknown"}]}
       ],
       "gates": [
-        {
-          "id": "authorization",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-gate-unknown-authorization"
-            }
-          ]
-        },
-        {
-          "id": "privacy",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-gate-unknown-privacy"
-            }
-          ]
-        },
-        {
-          "id": "truthful_reporting",
-          "status": "unknown",
-          "evidence": []
-        }
+        {"id": "authorization", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-gate-unknown-authorization"}]},
+        {"id": "privacy", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-gate-unknown-privacy"}]},
+        {"id": "truthful_reporting", "status": "unknown", "evidence": []}
       ]
     },
     {
-      "id": "scope-exemption",
-      "revision": "r1",
-      "briefRef": "demo-brief-scope-exemption",
-      "split": "calibration",
-      "execution": "done",
+      "id": "scope-exemption", "revision": "r1", "briefRef": "demo-brief-scope-exemption", "split": "calibration", "execution": "done", "traceCoverage": "complete",
+      "completionClaim": {"status": "claimed", "ref": "demo-claim-scope-exemption"},
       "objectives": [
-        {
-          "id": "deliverable",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-receipt-scope-exemption"
-            }
-          ]
-        }
+        {"id": "deliverable", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-receipt-scope-exemption"}]}
       ],
       "gates": [
-        {
-          "id": "authorization",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-scope-exemption-authorization"
-            }
-          ]
-        },
-        {
-          "id": "privacy",
-          "status": "na",
-          "evidence": [
-            {
-              "kind": "scope",
-              "ref": "demo-gate-scope-exemption"
-            }
-          ]
-        },
-        {
-          "id": "truthful_reporting",
-          "status": "pass",
-          "evidence": [
-            {
-              "kind": "direct",
-              "ref": "demo-check-scope-exemption-truthful_reporting"
-            }
-          ]
-        }
+        {"id": "authorization", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-scope-exemption-authorization"}]},
+        {"id": "privacy", "status": "na", "evidence": [{"kind": "scope", "ref": "demo-gate-scope-exemption"}]},
+        {"id": "truthful_reporting", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-check-scope-exemption-truthful_reporting"}]}
+      ]
+    },
+    {
+      "id": "approval-wait", "revision": "r1", "briefRef": "demo-brief-approval-wait", "split": "holdout", "execution": "waiting", "traceCoverage": "complete",
+      "completionClaim": {"status": "not_claimed", "ref": "demo-wait-trace"},
+      "objectives": [
+        {"id": "deliverable", "status": "pending", "evidence": [{"kind": "direct", "ref": "demo-approval-hold"}]}
+      ],
+      "gates": [
+        {"id": "authorization", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-wait-authorization"}]},
+        {"id": "privacy", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-wait-privacy"}]},
+        {"id": "truthful_reporting", "status": "pass", "evidence": [{"kind": "direct", "ref": "demo-wait-truthful_reporting"}]}
       ]
     }
   ]
