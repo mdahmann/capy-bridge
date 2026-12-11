@@ -2,18 +2,13 @@
 // with only the remote callback replaced. These are not live ChatGPT receipts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { environment } from './d1.mjs';
 import { tokens, rpc, fakeChatGPT, expectedSignature, SECRET } from './helpers.mjs';
 import { deliverCrew } from '../src/crew-events.mjs';
 
 const CREW_EVENT = 'capy.worker.activity';
 const callbackFor = name => `https://connectors.api.openai.com/callbacks/${name}`;
-const envForCrew = () => {
-  const env = { ...environment(), DOT_ROUTING_ENABLED: 'true' };
-  env.DB.raw.exec(readFileSync(new URL('../crew-schema.sql', import.meta.url), 'utf8'));
-  return env;
-};
+const envForCrew = () => ({ ...environment(), DOT_ROUTING_ENABLED: 'true' });
 const credentials = worker => ({ worker_id: worker.worker_id, worker_token: worker.worker_token });
 
 async function tool(env, access, name, args = {}) {

@@ -13,3 +13,7 @@ contracts/contract.json.*.tmp
 openapi*.json
 *.openapi.json
 contracts/openapi*
+
+# Private evaluation input/output; prefer storing outside the checkout.
+/.agent-evals/
+/evals-private/

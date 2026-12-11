@@ -1,6 +1,6 @@
 # Optional skills
 
-Four short instruction files for common ways of using this connector with Capy captains from ChatGPT (see also [docs/guide-run-captains-from-chatgpt.md](../docs/guide-run-captains-from-chatgpt.md)). They are plain text: no scripts, no settings, nothing installed by the Worker. They give an assistant a procedure to follow with the tools the connector already offers. They grant no access and change nothing about what the connector can do.
+Six short instruction files for common ways of using this connector with Capy captains from ChatGPT (see also [docs/guide-run-captains-from-chatgpt.md](../docs/guide-run-captains-from-chatgpt.md)). They are plain text: no scripts, no settings, nothing installed by the Worker. They give an assistant a procedure to follow with the tools the connector already offers. They grant no access and change nothing about what the connector can do.
 
 | Skill | Use it to |
 |---|---|
@@ -8,6 +8,8 @@ Four short instruction files for common ways of using this connector with Capy c
 | [capy-work-handoff](capy-work-handoff/SKILL.md) | turn a plan into one clear brief, send it once, and get a receipt |
 | [capy-progress-review](capy-progress-review/SKILL.md) | see where handed-off work stands and what is waiting on you |
 | [capy-release-review](capy-release-review/SKILL.md) | check the evidence for a release candidate before you decide |
+| [capy-agent-evals](capy-agent-evals/SKILL.md) | evaluate task outcomes and evidence, calibrate judges and compare matched tests |
+| [capy-learning-loop](capy-learning-loop/SKILL.md) | turn a failure into a scoped, tested, reversible improvement |
 
 ## Using one
 
@@ -25,6 +27,12 @@ Then ask in your own words, for example:
 > Has the work I handed off this morning been picked up, and is anything waiting on me?
 
 > Is this release candidate ready? Show me the evidence for each gate.
+
+> Evaluate my captain’s last 20 tasks; separate done status from actual outcomes. Read-only.
+
+> Turn these evaluation findings into a small regression test and proposed workflow improvement.
+
+See the [evaluation guide](../docs/agent-evals.md) for the optional dependency-free offline reducer and synthetic demo.
 
 ## What to expect
 

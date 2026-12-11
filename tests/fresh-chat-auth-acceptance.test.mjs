@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { setDatabaseClock } from './d1.mjs';
 import { identityEnvironment, fakeIdentityCapy, HOME } from './identity-fixtures.mjs';
 import { call, tokens } from './helpers.mjs';
 
@@ -84,13 +85,7 @@ async function fixture(t, { delegation = true } = {}) {
     env[FLAG] = 'true';
     env.DB.raw.exec(readFileSync(new URL('../crew-connection-delegation-schema.sql', import.meta.url), 'utf8'));
   }
-  env.DB.raw.function('strftime', (format, value) => {
-    assert.equal(value, 'now');
-    if (format === '%s') return String(Math.floor(clock.now / 1000));
-    assert.equal(format, '%f');
-    const at = new Date(clock.now);
-    return `${String(at.getUTCSeconds()).padStart(2, '0')}.${String(at.getUTCMilliseconds()).padStart(3, '0')}`;
-  });
+  setDatabaseClock(env.DB, () => clock.now);
   t.after(() => env.DB.raw.close());
   const capy = fakeIdentityCapy(t);
   capy.comments.set(ISSUE, { id: 'issue_synthetic_context', projectId: HOME,

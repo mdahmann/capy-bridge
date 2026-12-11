@@ -1,5 +1,6 @@
 // A stand-in for Cloudflare's D1 binding over Node's built-in SQLite, enough for these tests.
 import { DatabaseSync } from 'node:sqlite';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 export function database() {
@@ -26,3 +27,15 @@ export function database() {
 
 export const environment = () => ({ DB: database(), CALLBACK_HOSTS: 'connectors.api.openai.com', TARGET: 'kiwi', ACTOR_ID: 'user_agent', CAPY_API_KEY: 'capy_test',
   SUBSCRIPTION_ENCRYPTION_KEY: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64') });
+
+// Keep SQLite execution-time fences on the test's logical clock.
+export function setDatabaseClock(db, now) {
+  db.raw.function('strftime', (format, value) => {
+    assert.equal(value, 'now');
+    const ms = now();
+    if (format === '%s') return String(Math.floor(ms / 1000));
+    assert.equal(format, '%f');
+    const at = new Date(ms);
+    return `${String(at.getUTCSeconds()).padStart(2, '0')}.${String(at.getUTCMilliseconds()).padStart(3, '0')}`;
+  });
+}

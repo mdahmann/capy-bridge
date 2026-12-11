@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { environment } from './d1.mjs';
 import { annotateCrewRegistration, chatRoutingTools, cleanupChatRoutes } from '../src/chat-routing.mjs';
 import { CrewError, registerCrewWorker, enqueueCrewJob, getCrewJob, claimCrewJob } from '../src/crew.mjs';
@@ -14,8 +13,6 @@ const count = env => env.DB.raw.prepare('SELECT COUNT(*) AS n FROM crew_chat_rou
 
 function setup(t) {
   const env = { ...environment(), DOT_ROUTING_ENABLED: 'true' }, now = Date.now();
-  env.DB.raw.exec(readFileSync(new URL('../crew-schema.sql', import.meta.url), 'utf8'));
-  env.DB.raw.exec(readFileSync(new URL('../chat-routing-schema.sql', import.meta.url), 'utf8'));
   for (const grant of [GRANT, OTHER_GRANT]) seedGrant(env, grant, now);
   t.after(() => env.DB.raw.close());
   return env;

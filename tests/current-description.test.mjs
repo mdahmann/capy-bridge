@@ -45,13 +45,8 @@ test('project scope is this project\'s own rule: threads cannot be listed or cre
   assert.match(w.sent[0].search, /projectId=project_1/);
 });
 
-test('operations the description added are not offered by being published', async t => {
-  const w = await connected(t), names = (await w.tools()).map(tool => tool.name);
-  for (const name of ['capy_automation_trigger', 'capy_automation_webhook_rotate', 'capy_thread_project_attach', 'capy_thread_project_detach', ...OPTIONAL_WRITES]) {
-    assert.equal(names.includes(name), false, name);
-    assert.notDeepEqual(refusal(await w.call(name, {})), ['accepted'], name);
-  }
-  assert.equal(w.sent.length, 0);
+// The exhaustive denied-operation and optional-write behavior is exercised in capytools.test.mjs.
+test('the reviewed field policy remains pinned', () => {
   const rows = readFileSync(new URL('../contracts/field-policy.csv', import.meta.url), 'utf8').trim().split('\n').slice(1);
   assert.deepEqual(rows, ['threads.list,projectId,require', 'threads.create,projectId,require', 'threads.create,captainId,deny',
     'threads.create,dock,deny', 'automations.create,dock,deny', 'automations.update,dock,deny']);

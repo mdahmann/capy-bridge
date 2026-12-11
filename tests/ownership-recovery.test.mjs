@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { environment } from './d1.mjs';
 import { ownerRecovery } from '../src/ownership-recovery.mjs';
 import { ownershipTools } from '../src/ownership.mjs';
@@ -34,7 +33,6 @@ async function fixture(t) {
     kiwi_crew: { name: 'Kiwi Crew', credential_binding: 'KIWI_CREW_KEY', actor_id: 'user_kiwi_crew', target: 'kiwi',
       project_ids: ['project_harbor', 'project_lagoon'], enabled: true },
   });
-  env.DB.raw.exec(readFileSync(new URL('../ownership-schema.sql', import.meta.url), 'utf8'));
   const start = Date.now(), w = { env, start, project: 'project_harbor', api: [], requests: [] };
   for (const [grant, identity, worker, expires, name] of [[GRANT_SOURCE, 'legacy', SOURCE, start - 1, '<Old owner>'],
     [GRANT_TARGET, 'kiwi_crew', TARGET, start + 3_600_000, 'Research & build']]) {

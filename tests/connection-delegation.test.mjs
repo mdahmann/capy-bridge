@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { setDatabaseClock } from './d1.mjs';
 import { identityEnvironment, connection, fakeIdentityCapy, HARBOR, HOME } from './identity-fixtures.mjs';
 import { rpc, call } from './helpers.mjs';
 import { maintainCrew } from '../src/crew.mjs';
@@ -35,13 +36,7 @@ async function setup(t, { identityId = 'tundra_crew', enabled = true, clocked = 
   const env = identityEnvironment();
   if (enabled) env[FLAG] = 'true';
   env.DB.raw.exec(readFileSync(new URL('../crew-connection-delegation-schema.sql', import.meta.url), 'utf8'));
-  if (clocked) env.DB.raw.function('strftime', (format, value) => {
-    assert.equal(value, 'now');
-    if (format === '%s') return String(Math.floor(clock.now / 1000));
-    assert.equal(format, '%f');
-    const at = new Date(clock.now);
-    return `${String(at.getUTCSeconds()).padStart(2, '0')}.${String(at.getUTCMilliseconds()).padStart(3, '0')}`;
-  });
+  if (clocked) setDatabaseClock(env.DB, () => clock.now);
   t.after(() => env.DB.raw.close());
   const conn = await connection(env, identityId);
   const lead = await conn.worker('lead'), target = await conn.worker('target'), other = await conn.worker('other');

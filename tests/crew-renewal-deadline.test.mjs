@@ -1,7 +1,7 @@
 // A request admitted before a deadline must not revive a worker after D1 executes it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { environment } from './d1.mjs';
+import { environment, setDatabaseClock } from './d1.mjs';
 import { registerCrewWorker, renewCrewWorker, enqueueCrewJob, claimCrewJob, renewCrewLease } from '../src/crew.mjs';
 
 const GRANT = 'grant_renewal_deadline', DAY = 86_400_000;
@@ -9,13 +9,7 @@ async function setup(t) {
   const clock = { now: Date.now() }, start = clock.now;
   t.mock.method(Date, 'now', () => clock.now);
   const env = { ...environment(), DOT_ROUTING_ENABLED: 'true' };
-  env.DB.raw.function('strftime', (format, value) => {
-    assert.equal(value, 'now');
-    if (format === '%s') return String(Math.floor(clock.now / 1000));
-    assert.equal(format, '%f');
-    const date = new Date(clock.now);
-    return `${String(date.getUTCSeconds()).padStart(2, '0')}.${String(date.getUTCMilliseconds()).padStart(3, '0')}`;
-  });
+  setDatabaseClock(env.DB, () => clock.now);
   env.DB.raw.prepare('INSERT INTO oauth_tokens (hash,kind,client_id,grant_id,created_at,expires_at) VALUES (?,?,?,?,?,?)')
     .run('private-renewal-token-hash', 'access', 'deadline-client', GRANT, start, start + DAY);
   const worker = await registerCrewWorker(env, GRANT, { name: 'Renewal boundary fixture', ttl_seconds: 600 });

@@ -81,6 +81,12 @@ If you have switched Claude on in your configuration, it signs in to the same br
 
 Claude's sign-in has been checked on a test deployment of v0.1.0; a Capy read through it has not. See Limits.
 
+## 6. Evaluate outcomes and learn from failures
+
+> Evaluate up to 20 recent tasks in my named captain’s project. Which objectives are verified, blocked or unverified? Show evidence and propose at most three experiments. Read-only.
+
+Use [capy-agent-evals](../skills/capy-agent-evals/SKILL.md) for bounded sampling and an explicit rubric, and [capy-learning-loop](../skills/capy-learning-loop/SKILL.md) for reviewed, reversible improvements. A task marked done is not necessarily successful. A historical review is not a causal model comparison. See the [evaluation guide](agent-evals.md) for the optional offline reducer, paired comparison, judge calibration and synthetic demo. New work and writes still require explicit approval.
+
 ## Limits
 
 - **Only when you ask.** This guide covers a regular ChatGPT thread with the connector, which reads or writes only when you ask; do not expect it to wake on its own. A personal Dot with its own Capy account and event subscriptions is a separate setup. Its notification and wake features ship off by default and have not been run on a fresh install of this package.

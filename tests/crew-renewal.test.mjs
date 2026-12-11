@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { environment } from './d1.mjs';
+import { environment, setDatabaseClock } from './d1.mjs';
 import { CALLBACK, SECRET, expectedSignature, fakeChatGPT, rpc, tokens } from './helpers.mjs';
 import { enqueueCrewJob, registerCrewWorker } from '../src/crew.mjs';
 import { CREW_EVENT, subscribeCrew } from '../src/crew-events.mjs';
@@ -13,13 +13,7 @@ async function fixture(t, { realClock = false } = {}) {
   const clock = { now: realClock ? Date.now() : NOW };
   if (!realClock) t.mock.method(Date, 'now', () => clock.now);
   const env = { ...environment(), DOT_ROUTING_ENABLED: 'true', CREW_RENEW_ON_SUBSCRIBE: 'true' };
-  if (!realClock) env.DB.raw.function('strftime', (format, value) => {
-    assert.equal(value, 'now');
-    if (format === '%s') return String(Math.floor(clock.now / 1000));
-    assert.equal(format, '%f');
-    const date = new Date(clock.now);
-    return String(date.getUTCSeconds()).padStart(2, '0') + '.' + String(date.getUTCMilliseconds()).padStart(3, '0');
-  });
+  if (!realClock) setDatabaseClock(env.DB, () => clock.now);
   t.after(() => env.DB.raw.close());
   const access = (await tokens(env)).body.access_token;
   const grant = env.DB.raw.prepare('SELECT grant_id FROM oauth_tokens LIMIT 1').get().grant_id;
