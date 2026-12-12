@@ -173,6 +173,7 @@ const CURRENT_OPERATIONS = [
 // them off, so a mistyped setting cannot enable anything.
 export const OPTIONAL_WRITES = CURRENT_OPERATIONS.filter(op => op.category === 'write').map(op => op.name);
 export function offered(env, name) {
+  if (name === 'capy_docks_list') return targetsEnabled(env);
   if (!OPTIONAL_WRITES.includes(name)) return true;
   const named = String(env.CAPY_OPTIONAL_WRITES ?? '').split(',').map(part => part.trim()).filter(Boolean);
   return named.every(part => OPTIONAL_WRITES.includes(part)) && named.includes(name);

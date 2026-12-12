@@ -8,13 +8,13 @@ The bridge uses the [pinned public API](../contracts/PROVENANCE.md). These are t
 | --- | --- |
 | Read or reply to a Captain | Use the Captain's `id` as `threadId` in `capy_messages_list` or `capy_message_send`. The existing thread API handles conversations. Replies default to `queue`. |
 | Start a crew thread | Supply `captainId` to `capy_thread_create` for a Captain in the same project. The new thread reports to that Captain and inherits its visibility. This option is unavailable when `OWNERSHIP_ENABLED` is on. |
-| List docks | `capy_docks_list` returns organization docks and any pools. It cannot discover paired devices. |
-| Choose a machine | With [machine selection enabled](../INSTALL.md#choosing-where-work-runs), a new thread can target a `dock` or `device`. Connections limited to specific projects by the bridge cannot list docks or choose targets. |
+| List docks | With machine selection enabled on an unrestricted connection, `capy_docks_list` returns organization docks and pools. It cannot discover paired devices. |
+| Choose a machine | With [machine selection enabled](../INSTALL.md#choosing-where-work-runs), a new thread can target a `dock` or `device`. Connections limited to specific projects by the bridge cannot call `capy_docks_list` or choose targets. A permitted thread or Captain read may still include a dock ID; that ID does not grant access to the dock or authorize using it as a target. |
 | Change where an automation runs | With machine selection enabled, `capy_automation_get` includes its saved `dock` when present. Set `dock` on `capy_automation_update` for future runs; this also requires the optional write. The write is unavailable when `OWNERSHIP_ENABLED` is on. |
 
 Both `capy_threads_list` and `capy_thread_create` still require `projectId`. Use Capy itself to react to a message, answer an inline decision, grant device access or move an existing thread. See [Verification](VERIFICATION.md) for the scope of testing.
 
-If Capy holds a message while device access is pending, the bridge preserves that status and marks the write as uncertain. Resolve access in Capy and check the conversation before sending again.
+If Capy holds a message while device access is pending, the bridge marks the write as uncertain. Do not retry it or submit a replacement. Check the original message in Capy to determine what happened. When `OWNERSHIP_ENABLED` is on, the uncertain write also blocks subsequent owned writes to that thread. The bridge has no automatic reconciliation or unlock path for a held send; resolving device access in Capy does not clear that bridge state. Stop and report the original receipt to the operator.
 
 The updated API also lets `capy_issues_list` sort by `order` (`priority`, `status`, `updated`, `created`, `due` or `title`) and `direction` (`asc` or `desc`). The default remains ascending priority. Pass the returned cursor unchanged with the same sort choices for the next page.
 

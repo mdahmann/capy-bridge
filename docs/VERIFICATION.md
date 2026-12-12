@@ -15,6 +15,10 @@ The source update was checked on Node.js 24.24.0, starting from `efb6a72ce44ad4b
 
 The tests use synthetic Capy responses and local D1 stand-ins. They verify bridge behavior, not live device placement, permission grants or a production rollout. No fresh installation or live Capy write was performed for this update. The upstream comparison and its response-schema limit are recorded in [API provenance](../contracts/PROVENANCE.md).
 
+## Dock discovery opt-in follow-up
+
+The default catalogs now contain 70 tools (75 with all optional writes). An unrestricted connection gets dock discovery only with the exact execution-target setting `true`. Project-limited connections still cannot enumerate docks or choose execution targets. The default, opt-in and limited cases were checked with synthetic Capy responses; no requests were sent to the live Capy service. On Node.js 22.20.0: 757 tests, 18 contract-audit tests and the build passed. Worker SHA-256: `98aaad7e4832d3ae5996033266d0e52042f7b650e09ed3251c9c612ce2ad0a46`.
+
 ## Earlier evidence
 
 Historical v0.1.0 package tests and earlier private deployments are separate evidence sources.

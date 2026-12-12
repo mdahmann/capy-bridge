@@ -168,7 +168,7 @@ Approving grants that connection ordinary Capy writes as well as reads, with the
 
 ## Choosing where work runs
 
-By default, Capy chooses where a new thread runs. Unless the bridge limits the connection to specific projects, `capy_docks_list` shows organization docks, availability and any pools even when selection is off. It cannot discover paired devices.
+By default, Capy chooses where a new thread runs. When execution targets are explicitly enabled on an unrestricted connection, `capy_docks_list` shows organization docks, availability and any pools. Otherwise the tool is not offered and cannot be called. It cannot discover paired devices. Project-limited connections cannot enumerate docks or select targets, even if a permitted read includes a dock ID.
 
 To allow selection, set `"CAPY_EXECUTION_TARGETS_ENABLED": "true"` under `vars` in `wrangler.jsonc`, redeploy and refresh the client's tool list. Work on a paired device can use the local account's files and credentials. Confirm the destination and workspace before starting.
 

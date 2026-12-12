@@ -45,7 +45,7 @@ async function bridge(t, target = 'kiwi', settings = {}) {
 }
 
 test('offers the bridge tools, the kept Capy operations and the inline upload, and nothing else', async t => {
-  const w = await bridge(t, 'tundra', WRITER), listed = await w.listed();
+  const w = await bridge(t, 'tundra', { ...WRITER, ...TARGETS }), listed = await w.listed();
   const currentReads = CURRENT_READS, currentWrites = CURRENT_WRITES;
   assert.deepEqual(OPTIONAL_WRITES, CURRENT_WRITES);
   assert.deepEqual([...OPERATIONS].sort(), KEPT);
@@ -92,8 +92,14 @@ test('reads the model catalog and an existing pull request review without starti
   ]);
 });
 
-test('dock discovery returns only placement metadata, with optional pools and no private configuration', async t => {
-  const w = await bridge(t);
+test('dock discovery is opt-in and returns only placement metadata', async t => {
+  const defaults = await bridge(t);
+  assert.ok(!(await defaults.listed()).some(tool => tool.name === 'capy_docks_list'));
+  assert.equal((await defaults.tool('capy_docks_list')).error.data.reason, 'unknown_tool');
+  assert.deepEqual((await defaults.direct('capy_docks_list', {})).structuredContent.error, { code: 'tool_not_enabled' });
+  assert.equal(defaults.sent.length, 0);
+  const w = await bridge(t, 'kiwi', TARGETS);
+  assert.ok((await w.listed()).some(tool => tool.name === 'capy_docks_list'));
   const dock = { id: 'dock_1', name: 'Build host', poolId: 'pool_1', state: 'verified', online: true, available: true,
     paused: false, verified: true, sources: ['api', 'automation_schedule'], default: false };
   const pool = { id: 'pool_1', name: 'Build pool', dockIds: [dock.id], onlineCount: 1, default: true };
@@ -228,8 +234,8 @@ test('a Worker lists and performs only the newer writes its setting names, and n
   const reader = await bridge(t), writer = await bridge(t, 'tundra', WRITER);
   const names = async w => (await w.listed()).map(tool => tool.name);
   const readerNames = await names(reader), writerNames = await names(writer);
-  assert.equal(readerNames.length, 71);
-  assert.equal(writerNames.length, 76);
+  assert.equal(readerNames.length, 70);
+  assert.equal(writerNames.length, 75);
   assert.deepEqual(writerNames.filter(name => !readerNames.includes(name)), CURRENT_WRITES);
   assert.deepEqual(readerNames, writerNames.filter(name => !CURRENT_WRITES.includes(name)));
   for (const name of CURRENT_READS) assert.ok(readerNames.includes(name), name);

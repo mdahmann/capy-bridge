@@ -43,8 +43,8 @@ test('a new install is healthy, refuses the unauthenticated, and serves an appro
   assert.equal((await rpc(env, 'not-a-token', 'tools/list')).status, 401);
   const access = (await tokens(env)).body.access_token;
   const names = (await rpc(env, access, 'tools/list')).body.result.tools.map(tool => tool.name);
-  assert.equal(names.length, 71);
-  assert.ok(names.includes('capy_docks_list'));
+  assert.equal(names.length, 70);
+  assert.ok(!names.includes('capy_docks_list'));
   assert.deepEqual(names.filter(name => !name.startsWith('capy_')), ['bridge_status', 'bridge_thread_watch_list', 'bridge_thread_watch_add', 'bridge_thread_watch_remove']);
   const sent = [];
   capy.reply = request => { sent.push([request.method, request.path, request.headers.Authorization]); return Response.json({ items: [], cursor: null }); };

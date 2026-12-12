@@ -8,8 +8,8 @@ import { environment } from './d1.mjs';
 import { fakeCapy, rpc, tokens } from './helpers.mjs';
 import { OPTIONAL_WRITES } from '../src/capytools.mjs';
 
-const PLAIN_SHAPE = 'ea5770bf8f53ed26f20cf9d823219e7f527640b875deef9ccfb7b9013844c83e';
-const WRITER_SHAPE = '9e032f7893671bcfb8f2d8c73c8dc6e21ad149266af0c7d334c21ec085459846';
+const PLAIN_SHAPE = '2acad947b834b3184ee59aebd701a1630cf47cc10979b3425457f8572a7d2a71';
+const WRITER_SHAPE = '6dfed481156154ba5f0fffca28e3bfcc90ec9419177394a8e49d8e1ebf13d0b7';
 const ALL_SHAPE = '1bc22bdedb91d5ef7e3899ff281406a6d9348081680a5ca915d1bcf7d4290d26';
 const sha = value => createHash('sha256').update(value).digest('hex');
 async function connected(t, settings = {}) {
@@ -28,7 +28,7 @@ test('the tools, their fields and their required fields are exactly the reviewed
   const writes = { CAPY_OPTIONAL_WRITES: OPTIONAL_WRITES.join(',') };
   const plain = await (await connected(t)).tools(), writer = await (await connected(t, writes)).tools();
   const all = await (await connected(t, { ...writes, CAPY_EXECUTION_TARGETS_ENABLED: 'true' })).tools();
-  assert.deepEqual([plain.length, writer.length, all.length], [71, 76, 76]);
+  assert.deepEqual([plain.length, writer.length, all.length], [70, 75, 76]);
   // Pinned from the reviewed catalogue. A new field on any existing tool, a field that stops being required, or a
   // tool that appears or disappears changes these, and has to be reviewed before the pin moves.
   assert.deepEqual([shape(plain), shape(writer), shape(all)], [PLAIN_SHAPE, WRITER_SHAPE, ALL_SHAPE]);
@@ -58,7 +58,10 @@ test('the reviewed field policy remains pinned', () => {
 test('optional write grants alone and unrecognized execution settings never enable target selection', async t => {
   for (const setting of [undefined, 'false', 'TRUE', true]) {
     const w = await connected(t, { CAPY_OPTIONAL_WRITES: OPTIONAL_WRITES.join(','), CAPY_EXECUTION_TARGETS_ENABLED: setting });
-    for (const { inputSchema } of await w.tools()) {
+    const tools = await w.tools();
+    assert.ok(!tools.some(tool => tool.name === 'capy_docks_list'));
+    assert.notDeepEqual(refusal(await w.call('capy_docks_list', {})), ['accepted']);
+    for (const { inputSchema } of tools) {
       assert.ok(!('dock' in inputSchema.properties) && !('device' in inputSchema.properties));
     }
     assert.deepEqual(refusal(await w.call('capy_automation_update', { automationId: 'automation_1', name: 'Edit', dock: 'dock_1' })), ['tool', 'invalid_arguments']);
