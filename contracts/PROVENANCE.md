@@ -4,19 +4,27 @@
 
 The Worker builds its Capy tools from `contracts/contract.json`. That file is derived from Capy's published API description, which is Capy's material, so it is **not shipped here**: not the description, not the derived file, not a built Worker. You generate it on your own machine from a copy of the description that you obtain yourself.
 
-- Description this release was qualified against: `https://docs.capy.ai/openapi.json` as fetched on 2026-12-11 (UTC), SHA-256 `a608bb76d94c6c9d0261a5dbf25dba4cfb23923bf9edb7c0e4b88fb857275ce2`, 351096 bytes, 122 operations.
-- Contract the generator must produce from it: SHA-256 `a5ab7d14d96b0a1beb4e5853228e792663353a6c43138a3986736a3a016b34da`, 196004 bytes.
+- The description fetched from [Capy's API reference](https://docs.capy.ai/openapi.json) on 2026-12-12 (UTC) contains 122 operations in 351692 bytes. Its SHA-256 is `4d118cf932eb8da55b10c64e81b6811e3a304c7b8fc5d3cb41a0126b41a2ee94`.
+- The generator must produce a 197835-byte contract with SHA-256 `8ff72e6cb26d67f6f34457452e751827c6e0b98d8d9ea5670cc98452e2ca96b8`.
 - `tools/contract/generate.mjs` accepts only that description and writes only that contract. Anything else stops with an explanation and writes nothing; tests and builds refuse to run without the pinned contract in place.
 - **Capy updates its description from time to time.** When it does, a copy fetched that day no longer matches the pin and is refused. That is deliberate: a changed description is reviewed, and its effect on every tool compared, before a new release pins it. It is never accepted automatically. Until then, `--fetch` stops and there is no supported way to install from public sources; only someone who already holds a copy of the pinned description can build. This project does not distribute one.
 - Whether you may obtain and use Capy's API description is between you and Capy's terms. This project grants no rights in it.
+
+## What changed since 2026-12-11
+
+We reconstructed the prior generated contract for comparison and verified its full 196004 bytes against the previous SHA-256 pin, `a5ab7d14d96b0a1beb4e5853228e792663353a6c43138a3986736a3a016b34da`. We used the previous policy, date and source fingerprint, removed the two issue sort parameters and restored the prior issue cursor pattern. The original upstream file was unavailable, so this comparison cannot establish whether response schemas changed.
+
+Under the previous policy, only `issues.list` changed. It accepts optional `order` and `direction` parameters and more cursor formats. All 122 operation IDs and routes, the other request schemas and all 26 error tags matched. The additional changes below come from the bridge's own policy.
 
 ## This project's own policy, applied on top
 
 The description decides nothing about what is offered. Three original files do:
 
 - `contracts/policy.csv` gives every operation a tool name, a category and a scope. An operation with no row stops generation.
-- The Worker offers only operations on its own allowlist (`OPERATIONS` in `src/capytools.mjs`) plus nine newer ones it defines itself, of which the five writes stay off unless named in `CAPY_OPTIONAL_WRITES`. A new operation in the description is therefore never offered by being published.
-- `contracts/field-policy.csv` fixes single fields whatever the description says. Today: listing and creating threads always require `projectId`, although the description has made it optional, the `captainId` field on thread creation is removed until it is reviewed, and so is the `dock` field (where work runs) on thread creation and on creating or changing an automation.
+- The Worker offers only operations on its own allowlist and the tools it defines explicitly in `src/capytools.mjs`. Publishing an endpoint does not enable it.
+- `contracts/field-policy.csv` keeps `projectId` mandatory when listing or creating threads and removes `dock` from automation creation. The generated contract now retains `captainId` and `dock` on thread creation, and `dock` on automation updates.
+
+The Worker checks access to the selected Captain. Choosing a `dock` or a paired `device` requires an unrestricted project scope and `CAPY_EXECUTION_TARGETS_ENABLED=true`. Changing an automation's Dock also requires `capy_automation_update` in `CAPY_OPTIONAL_WRITES`. See [Compatibility](../docs/COMPATIBILITY.md) for client-visible behavior.
 
 What in this repository is original work, under the project licence:
 

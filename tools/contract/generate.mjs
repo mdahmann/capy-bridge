@@ -17,9 +17,9 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const SOURCE = 'https://docs.capy.ai/openapi.json', CHECKED = '2026-12-11';
-export const DESCRIPTION_SHA256 = 'a608bb76d94c6c9d0261a5dbf25dba4cfb23923bf9edb7c0e4b88fb857275ce2';
-export const CONTRACT_SHA256 = 'a5ab7d14d96b0a1beb4e5853228e792663353a6c43138a3986736a3a016b34da';
+export const SOURCE = 'https://docs.capy.ai/openapi.json', CHECKED = '2026-12-12';
+export const DESCRIPTION_SHA256 = '4d118cf932eb8da55b10c64e81b6811e3a304c7b8fc5d3cb41a0126b41a2ee94';
+export const CONTRACT_SHA256 = '8ff72e6cb26d67f6f34457452e751827c6e0b98d8d9ea5670cc98452e2ca96b8';
 const MAX_BYTES = 4 * 1024 * 1024, FETCH_MS = 30_000;
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const METHODS = new Set(['get', 'post', 'patch', 'put', 'delete']);
