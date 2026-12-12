@@ -1,23 +1,28 @@
 # Compatibility notes
 
-## Against the API description fetched 2026-12-11
+## Capy 0.12 and the API description fetched 2026-12-12
 
-This release is built from that description. Compared with builds made from the 2026-12-09 description:
+The bridge uses the [pinned public API](../contracts/PROVENANCE.md). These are the parts of [Capy 0.12](https://capy.ai/changelog/0.12.0) you can use for conversations and handoffs.
 
-- No tool was added or removed, and no tool gained or lost an input field or a required field.
-- The description's new operation that lists docks is not offered. It has a row in `contracts/policy.csv` only because every operation must have one; it is not on the Worker's allowlist and is refused by name.
-- The description's new `dock` field, which chooses where a thread or automation runs, is removed by `contracts/field-policy.csv`. `capy_thread_create` refuses a call that carries it before anything is sent to Capy.
-- Three error tags about docks that Capy may now return are passed through like its other error tags.
-- A release pinned to the 2026-12-09 description, v0.1.0 included, can no longer be installed with `--fetch`, because Capy no longer publishes that description.
+| Action | Bridge behavior |
+| --- | --- |
+| Read or reply to a Captain | Use the Captain's `id` as `threadId` in `capy_messages_list` or `capy_message_send`. The existing thread API handles conversations. Replies default to `queue`. |
+| Start a crew thread | Supply `captainId` to `capy_thread_create` for a Captain in the same project. The new thread reports to that Captain and inherits its visibility. This option is unavailable when `OWNERSHIP_ENABLED` is on. |
+| List docks | `capy_docks_list` returns organization docks and any pools. It cannot discover paired devices. |
+| Choose a machine | With [machine selection enabled](../INSTALL.md#choosing-where-work-runs), a new thread can target a `dock` or `device`. Connections limited to specific projects by the bridge cannot list docks or choose targets. |
+| Change where an automation runs | Set `dock` on `capy_automation_update` for future runs. This requires both machine selection and the optional write. The write is unavailable when `OWNERSHIP_ENABLED` is on. |
 
-## Against the API description published 2026-12-09
+Both `capy_threads_list` and `capy_thread_create` still require `projectId`. Use Capy itself to react to a message, answer an inline decision, grant device access or move an existing thread. See [Verification](VERIFICATION.md) for the scope of testing.
 
-v0.1.0 was built from that description. Compared with builds made from the 2026-11-11 description:
+The updated API also lets `capy_issues_list` sort by `order` (`priority`, `status`, `updated`, `created`, `due` or `title`) and `direction` (`asc` or `desc`). The default remains ascending priority. Pass the returned cursor unchanged with the same sort choices for the next page.
 
-- `capy_issue_update`: `dueAt` and `parent` accept a string only. `null` was accepted before and is now refused before the request is sent, so a due date or parent cannot be cleared through this tool. This follows the published description; it is recorded here as a known narrowing, not a new capability.
-- Message and event identifiers are accepted at 13 to 26 characters, where exactly 26 were required.
-- `capy_threads_list` and `capy_thread_create` still require `projectId`, by this project's own rule in `contracts/field-policy.csv`, although the description has made it optional. The description's new `captainId` field on thread creation is not offered.
-- No tool was added or removed, and no tool gained or lost an input field or a required field.
+## Earlier API descriptions
+
+The 2026-12-11 build recognized three dock error tags but did not expose dock discovery, target selection or `captainId` on thread creation. Its tools and required fields matched the 2026-12-09 build.
+
+The 2026-12-09 build (v0.1.0) changed message and event IDs from exactly 26 characters to 13–26. In `capy_issue_update`, `dueAt` and `parent` now accept strings only. The tool rejects `null`, so it cannot clear those fields.
+
+Builds pinned to either older description need a matching local copy. `--fetch` stops when the published description differs from the build's pin.
 
 ## Clients
 

@@ -1,8 +1,6 @@
 # Installing Coyote Bridge for Capy
 
-Nothing here creates or changes anything by itself. Every step is one you take on purpose.
-
-**What is verified.** Steps 1 to 3 run on your own machine and are verified for this release, including the optional Wrangler dry run and local D1 database. Steps 5, 7 and 8 were run on a live Cloudflare account with Wrangler 4.172.1, on a `workers.dev` address: the database, schema, secrets and deploy worked as written, `/health` answered ok, the sign-in page showed its notice, and `/approve` refused a request with no Access token. Step 6 was run as far as creating the Access application and its policy in the dashboard; with its settings in place `/approve` redirected to the Access login and `/health` stayed ok. On a test deployment of v0.1.0, with Claude switched on, the owner then signed in through Access, approved a pairing code and tokens were issued; that used the single-step approval page of v0.1.0, before the two-step page described below. Step 4, a tool call that reaches Capy, and everything under Connecting ChatGPT are **not yet verified on a live account**: the test deployment had no Capy key. Check each step against what you see; Cloudflare's dashboard changes.
+Steps 1–3 run locally. Previous checks included a Wrangler dry run and a local D1 database. A v0.1.0 test deployment on `workers.dev` with Wrangler 4.172.1 covered D1, secrets, Access, health checks and Claude sign-in using the earlier single-step approval page. That Worker had no Capy key. Step 4, live Capy calls, ChatGPT and the current two-step approval flow were outside that test. See [Verification](docs/VERIFICATION.md) for the evidence by revision.
 
 ## 1. Get the tools
 
@@ -161,11 +159,29 @@ Approving grants that connection ordinary Capy writes as well as reads, with the
 | `OPERATOR_CONTACT` | a name or address shown on those pages as the operator, at most 200 characters |
 | `BRIDGE_PROFILE_NAME` | the name the agent's messages are labelled with; default is `TARGET` with a capital letter |
 | `CAPY_OPTIONAL_WRITES` | names of newer Capy write tools to list; default none |
+| `CAPY_EXECUTION_TARGETS_ENABLED` | Set to the string `"true"` to let approved clients [choose where work runs](#choosing-where-work-runs). Off by default. |
 | `CAPY_USAGE_ENABLED`, `RESOURCE_PLANNING_ENABLED`, `BRIDGE_PROFILE_ENABLED` | extra read-only tools; default off |
 | `OAUTH_CLIENTS` | which built-in client apps may sign in: `chatgpt`, `claude` or both, comma-separated. Unset or blank means ChatGPT only, which is how the example ships; set `chatgpt,claude` to admit Claude. A name it does not know switches sign-in off for everyone |
 | `OAUTH_REDIRECT_URIS` | further sign-in redirect addresses you admit for another MCP client; default none. See Claude and other MCP clients below |
 
 `BRIDGE_IDENTITIES_JSON`, `DOT_ROUTING_ENABLED`, `OWNERSHIP_ENABLED`, `CONTINUITY_ENABLED`, `CONTINUITY_V2_WRITES_ENABLED`, `CREW_CONNECTION_DELEGATION_ENABLED` and `WORKSPACE_AGENTS_JSON` switch on features that are not part of v0.1. Leave them unset.
+
+## Choosing where work runs
+
+By default, Capy chooses where a new thread runs. Unless the bridge limits the connection to specific projects, `capy_docks_list` shows organization docks, availability and any pools even when selection is off. It cannot discover paired devices.
+
+To allow selection, set `"CAPY_EXECUTION_TARGETS_ENABLED": "true"` under `vars` in `wrangler.jsonc`, redeploy and refresh the client's tool list. Work on a paired device can use the local account's files and credentials. Confirm the destination and workspace before starting.
+
+For a new thread, add **one** of these fields to `capy_thread_create`, or omit both for Capy's default.
+
+| Destination | Example field |
+| --- | --- |
+| Dock or pool from `capy_docks_list` | `"dock": "dock_example"` |
+| Paired device with a known ID | `"device": {"deviceId": "device_example", "workspace": {"kind": "worktree"}}` |
+
+Replace the example ID with the chosen ID. For a linked workspace, use `"kind": "linked"` and supply `root`. Connections limited to specific projects by the bridge cannot select a machine. Capy's own access checks still apply.
+
+Changing an existing automation's `dock` also requires `capy_automation_update` in `CAPY_OPTIONAL_WRITES`. Leave that write disabled unless you want clients to change future runs.
 
 ## Code reviews
 

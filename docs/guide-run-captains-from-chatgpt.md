@@ -47,23 +47,27 @@ Drafts awaiting your approval:
 
 Treat a review as a sample of recent records, not a full audit. If the assistant drafts a message to your captain or an issue edit, read the exact text before approving it.
 
-## 2. Ask for research or a second opinion first
+## 2. Read or reply to a Captain’s conversation
 
-Sometimes I want ChatGPT to read a captain's recent thread or issue and give me a second set of eyes before I decide whether to start a Capy run:
+> Read the Mobile Captain’s conversation and the linked issue. What’s blocking the release? Give me a second opinion and draft a reply. Don’t send anything.
 
-> Read the recent messages on this issue, check whether anything is missing, and give me a second opinion. Do not post or change anything in Capy yet.
+The assistant finds the Captain in `capy_captains_list` and uses its `id` as the `threadId` for `capy_messages_list`. It can check `needsYou` and `ask` on the Captain when present. For a crew conversation, find its thread ID in `capy_captain_crew`. For other project conversations, use `capy_threads_list`.
 
-That thinking happens in ChatGPT on your ChatGPT plan. Writing back to Capy or starting new Capy work is optional, and costs whatever that Capy work costs.
+Message history starts with the oldest page. For recent context, follow `cursor` as `after` until it is null. If the cursor repeats or you reach the agreed reading limit, say where you stopped. A partial transcript can miss a later decision.
+
+After you approve a reply, `capy_message_send` posts it to the same thread. The bridge queues it by default so current work can finish. Drafting happens in ChatGPT. Sending a message can start billable Capy work.
 
 ## 3. Hand off a plan without switching tabs (optional write)
 
 ![Shape the plan, see the draft brief, say okay, it is sent once, the captain works it in Capy](images/handoff.svg)
 
-If you decide to hand a plan over after shaping it in ChatGPT, ask for the draft first:
+To give the Captain a new piece of work with its own history, ask for a crew thread.
 
-> Send this plan to my captain as a brief. Show me the draft first and wait for my okay before sending.
+> Prepare a new crew thread under the Mobile Captain to test the release. Check whether the Build dock is available. Show me the project, Captain, dock and brief, then wait for my approval.
 
-For a repeatable handoff (one brief, sent once, with a receipt), use [skills/capy-work-handoff/SKILL.md](../skills/capy-work-handoff/SKILL.md).
+With [machine selection enabled](../INSTALL.md#choosing-where-work-runs), the assistant can use a dock or pool ID from `capy_docks_list`. For a paired device, supply its ID and workspace. If the target is missing or unavailable, the assistant should ask before switching machines.
+
+Once approved, `capy_thread_create` sends the brief as the first message with the project’s `projectId` and the Captain’s `captainId`. Keep the returned thread ID to check progress. The [handoff skill](../skills/capy-work-handoff/SKILL.md) covers drafting, approval and checking an uncertain send.
 
 ## 4. Check what is waiting on you
 
@@ -77,7 +81,9 @@ For a compact status check across handed-off items, use [skills/capy-progress-re
 
 If you have switched Claude on in your configuration, it signs in to the same bridge and gets the same Capy tools, apart from the two that add or remove a thread watch. Claude is a tools-only client: it reads and writes when you ask, with no wake-ups.
 
-> Review my Capy issues. What actually needs me this week?
+> Review the five most recently updated issues in the Mobile project. Which ones need a decision from me?
+
+The assistant can ask `capy_issues_list` for `order: "updated"` and `direction: "desc"` to see recent changes first.
 
 Claude's sign-in has been checked on a test deployment of v0.1.0; a Capy read through it has not. See Limits.
 
@@ -89,7 +95,6 @@ Use [capy-agent-evals](../skills/capy-agent-evals/SKILL.md) for bounded sampling
 
 ## Limits
 
-- **Only when you ask.** This guide covers a regular ChatGPT thread with the connector, which reads or writes only when you ask; do not expect it to wake on its own. A personal Dot with its own Capy account and event subscriptions is a separate setup. Its notification and wake features ship off by default and have not been run on a fresh install of this package.
-- **Verification status.** See [Verification](VERIFICATION.md) for tested revisions, private-deployment evidence and limits. These workflows have not been run end to end on a fresh public-package install.
-- **Write scope.** Approving a connection grants ordinary Capy writes as well as reads, across every project your installed API key can reach. Ask to see the draft before any write. See [Permissions](../README.md#permissions).
-- **Clients.** Capy reads and writes are in daily use from ChatGPT against the author's own deployment, an earlier private build of this code, and Claude works there too. With this package, only the Claude sign-in above is verified. Claude can be switched on in the configuration as a tools-only client. Other MCP clients and client skill loaders are untested.
+- **Ordinary chats** run when you ask. Personal Dot notifications are a separate, opt-in setup.
+- **Write access** extends across the projects the installed key can reach. See [Permissions](../README.md#permissions).
+- **Coverage** depends on the tools your connector offers. See [Compatibility](COMPATIBILITY.md) for supported actions and [Verification](VERIFICATION.md) for public-package tests and earlier private deployments.

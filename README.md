@@ -2,27 +2,27 @@
 
 **001 · Coyote Bridge** · [Bridge / Devin](https://github.com/withcoyote/devin-mcp-bridge)
 
-Connect ChatGPT and compatible AI assistants to your Capy projects, issues and captains. A self-hosted MCP connector for shared context, delegation and review.
+Read Capy conversations, reply to a Captain and hand off work from ChatGPT or another compatible assistant. You host the MCP connector on Cloudflare.
 
 ![ChatGPT and opt-in Claude connect through a self-hosted MCP bridge to Capy projects, issues and captain threads. Other clients are unverified; Dot notifications are experimental.](docs/images/overview.svg)
 
-## What you can do
+## Work with a Captain
 
-- Read issues, project context, notes in threads and captain updates.
-- Draft a brief, hand it to a captain and check what happened.
-- Get a second opinion on work or review a captain's workflow.
-- Evaluate agent outcomes, find recurring failures, and test targeted improvements.
-- Use a personal Dot with its own Capy account; optional event notifications are experimental.
+| Goal | Try asking |
+| --- | --- |
+| Catch up | “Read the Mobile Captain’s conversation. Who’s waiting on me, and what do they need?” |
+| Reply in the same thread | “Draft a reply with the agreed release date. Let me review it before sending.” |
+| Start a crew thread | “Prepare a test run for the Mobile Captain’s crew. List available docks and show me the brief before starting.” |
 
-Try asking:
+A new crew thread reports back to its Captain. Capy chooses where it runs by default. [Enable machine selection](INSTALL.md#choosing-where-work-runs) to specify a dock, pool or known paired device.
 
-> Review my captain's recent work. What needs my attention, and what could we improve? Don't change anything.
+You can also [review issues and thread notes, get a second opinion or check progress](docs/guide-run-captains-from-chatgpt.md). A personal Dot can use its own Capy account. Experimental event notifications are off by default.
 
 ## Evaluate and improve your agents
 
 > Evaluate my captain’s last 20 tasks. Which outcomes were actually verified, what keeps going wrong, and what small changes should we test? Read-only.
 
-Use the [agent evaluation workflow](docs/agent-evals.md) to separate execution status from completed objectives, inspect evidence and compare matched tests before and after changes. The optional offline reducer aggregates adjudicated evidence; it does not run models or certify agent reliability.
+The [agent evaluation workflow](docs/agent-evals.md) compares outcomes against evidence and includes an optional offline tool for summarizing matched tests.
 
 ## Quickstart
 
@@ -35,11 +35,11 @@ npm test
 npm run build
 ```
 
-Follow [INSTALL.md](INSTALL.md) for Worker, D1, Access approval and client configuration. The contract step requires the pinned upstream API description; do not bypass a mismatch.
+Follow [INSTALL.md](INSTALL.md) for Worker, D1, Access approval and client configuration. Stop if the API description differs from the [pinned version](contracts/PROVENANCE.md).
 
 ## For agents
 
-[AGENTS.md](AGENTS.md) explains workflows and boundaries. [Optional skills](skills/README.md) cover captain review, handoffs, progress, release checks, agent evaluations and learning loops. [Example prompts](docs/guide-run-captains-from-chatgpt.md) show how to use them. Skills grant no additional permissions.
+Start with [AGENTS.md](AGENTS.md). [Optional skills](skills/README.md) guide reviews, handoffs, progress checks and evaluations. They grant no additional permissions.
 
 ## Permissions
 
@@ -47,12 +47,12 @@ Approved clients can read **and write** in every project accessible to the insta
 
 ## Compatibility
 
-ChatGPT is configured by default; Claude is opt-in. Claude sign-in was tested on v0.1.0, not a live Capy read. Both clients work on earlier private builds; a fresh public-package end-to-end connection remains unverified. Other clients are untested. Dot notifications ship disabled.
+ChatGPT is enabled by default. Claude is opt-in. Both clients have been used with earlier private builds. The v0.1.0 public package test covered Claude sign-in without a Capy key. Other clients are untested.
 
-[Compatibility](docs/COMPATIBILITY.md) · [Verification](docs/VERIFICATION.md) · [Security](SECURITY.md) · [Privacy](PRIVACY-NOTICE-TEMPLATE.md) · [Acceptable use](ACCEPTABLE-USE.md) · [Contributing](CONTRIBUTING.md) · [Recovery](docs/RECOVERY.md)
+[Capy 0.12 compatibility](docs/COMPATIBILITY.md) · [Verification](docs/VERIFICATION.md) · [Security](SECURITY.md) · [Privacy](PRIVACY-NOTICE-TEMPLATE.md) · [Acceptable use](ACCEPTABLE-USE.md) · [Contributing](CONTRIBUTING.md) · [Recovery](docs/RECOVERY.md)
 
-MIT for original code: [LICENSE](LICENSE). [Dependency notices](THIRD-PARTY-NOTICES.md) · [API provenance](contracts/PROVENANCE.md).
+[MIT license for original code](LICENSE) · [Dependency notices](THIRD-PARTY-NOTICES.md) · [API provenance](contracts/PROVENANCE.md)
 
-Independent community project; not affiliated with or endorsed by Capy, OpenAI, Anthropic or Cloudflare.
+This independent community project has no affiliation with or endorsement from Capy, OpenAI, Anthropic or Cloudflare.
 
 Made by Miles Dahmann · [Coyote Labs](https://withcoyote.com)
