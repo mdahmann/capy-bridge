@@ -18,6 +18,9 @@
     // Only ChatGPT may start a sign-in. To admit Claude as well, add a comma after the line above and
     // uncomment the next line. You still approve each connection. See INSTALL.md, Claude and other MCP clients.
     // "OAUTH_CLIENTS": "chatgpt,claude"
+    // Optional execution targets for unrestricted connections. Add a comma after the previous active
+    // setting before enabling. Each call still names its Dock/pool or paired device and workspace.
+    // "CAPY_EXECUTION_TARGETS_ENABLED": "true"
   }
   // No cron trigger: the Worker never scans Capy and never sends a notification.
   // No feature flag is set: nothing outside v0.1 is enabled.

@@ -1,5 +1,22 @@
 # Verification
 
+## Capy 0.12 compatibility update — December 12, 2026 (UTC)
+
+The source update was checked on Node.js 24.24.0, starting from `efb6a72ce44ad4b50f30418a6d999bf0dcd45f4a`. Runtime changes are recorded in `e5cd2a49d3b912007794391a56c550f10de0bf39`.
+
+| Check | Result |
+| --- | --- |
+| Baseline `npm test` with the exact previous contract | 751 passed, zero failures. |
+| Updated `npm test` | 757 passed, zero failures. Covers conversation reads and replies, Captain/project matching, target validation, project and ownership boundaries, held messages, sorting, and the existing regression suite. |
+| `npm run build` | Passed. Worker SHA-256: `992dcaf31d18a2e7c18a9bfe4e21f46298fa774a6925edb274318f9fdbe65de2`. |
+| Contract generation and verification | Passed with the reviewed local description and explicit `--fetch`. Both source and generated-file pins remain enforced. |
+| Contract audit tests | 18 passed, zero failures. |
+| Existing tool catalog comparison | No tool, existing input field, required-field rule or permission annotation removed. Added dock discovery, Captain crew creation and issue sorting. The issue cursor accepts the new formats. Execution target fields appear only with the operator setting and an unrestricted connection. |
+
+The tests use synthetic Capy responses and local D1 stand-ins. They verify bridge behavior, not live device placement, permission grants or a production rollout. No fresh installation or live Capy write was performed for this update. The upstream comparison and its response-schema limit are recorded in [API provenance](../contracts/PROVENANCE.md).
+
+## Earlier evidence
+
 Historical v0.1.0 package tests and earlier private deployments are separate evidence sources.
 
 | Capability | Evidence |

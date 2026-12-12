@@ -10,9 +10,11 @@ The bridge uses the [pinned public API](../contracts/PROVENANCE.md). These are t
 | Start a crew thread | Supply `captainId` to `capy_thread_create` for a Captain in the same project. The new thread reports to that Captain and inherits its visibility. This option is unavailable when `OWNERSHIP_ENABLED` is on. |
 | List docks | `capy_docks_list` returns organization docks and any pools. It cannot discover paired devices. |
 | Choose a machine | With [machine selection enabled](../INSTALL.md#choosing-where-work-runs), a new thread can target a `dock` or `device`. Connections limited to specific projects by the bridge cannot list docks or choose targets. |
-| Change where an automation runs | Set `dock` on `capy_automation_update` for future runs. This requires both machine selection and the optional write. The write is unavailable when `OWNERSHIP_ENABLED` is on. |
+| Change where an automation runs | With machine selection enabled, `capy_automation_get` includes its saved `dock` when present. Set `dock` on `capy_automation_update` for future runs; this also requires the optional write. The write is unavailable when `OWNERSHIP_ENABLED` is on. |
 
 Both `capy_threads_list` and `capy_thread_create` still require `projectId`. Use Capy itself to react to a message, answer an inline decision, grant device access or move an existing thread. See [Verification](VERIFICATION.md) for the scope of testing.
+
+If Capy holds a message while device access is pending, the bridge preserves that status and marks the write as uncertain. Resolve access in Capy and check the conversation before sending again.
 
 The updated API also lets `capy_issues_list` sort by `order` (`priority`, `status`, `updated`, `created`, `due` or `title`) and `direction` (`asc` or `desc`). The default remains ascending priority. Pass the returned cursor unchanged with the same sort choices for the next page.
 
