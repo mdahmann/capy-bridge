@@ -226,6 +226,40 @@ test('upgrade preserves attributable renewals and bounds orphaned legacy warning
   assert.deepEqual(await w.health(), OK, 'unattributable old state is not a permanent false alarm');
 });
 
+async function legacyOrphan(t, minutes) {
+  const w = await bridge(t);
+  const { id, refreshBefore } = (await w.subscribe(ISSUES, MINUTE)).body.result;
+  w.wait(minutes);
+  w.env.DB.raw.prepare('DELETE FROM subscriptions WHERE id = ?').run(id);
+  w.env.DB.raw.prepare("DELETE FROM state WHERE key GLOB 'renew_sub:*'").run();
+  w.env.DB.raw.prepare('INSERT INTO state (key,value) VALUES (?,?)').run('renew_by:' + ISSUES, String(Date.parse(refreshBefore)));
+  await w.run();
+  return w;
+}
+
+test('an aged-out legacy orphan does not return on subscribe, tick, or renewal', async t => {
+  const w = await legacyOrphan(t, 62);
+  assert.deepEqual(await w.health(), OK, 'the legacy warning has already aged out');
+  await w.refresh();
+  const { id } = (await w.subscribe(ISSUES)).body.result;
+  assert.deepEqual(await w.health(), OK, 'the replacement must not revive the warning');
+  await w.run();
+  assert.deepEqual(await w.health(), OK);
+  await w.run(58);
+  assert.deepEqual(await w.health(), OK);
+  assert.equal((await w.subscribe(ISSUES)).body.result.id, id);
+  assert.deepEqual(await w.health(), OK);
+});
+
+test('re-subscribing cannot attribute a legacy orphan within its grace period', async t => {
+  const w = await legacyOrphan(t, 2);
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'));
+  assert.ok((await w.subscribe(ISSUES)).body.result.id);
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'), 'the old marker alone cannot identify a task or grant');
+  await w.run(58);
+  assert.deepEqual(await w.health(), OK, 'the warning ends at the grace cutoff while the new subscription is live');
+});
+
 test('a schedule that has stopped is reported, and clears when it runs again', async t => {
   const w = await bridge(t);
   await w.subscribe();

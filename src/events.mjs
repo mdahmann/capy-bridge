@@ -196,14 +196,14 @@ export async function health(env, now = Date.now()) {
   const all = async (sql, ...values) => (await env.DB.prepare(sql).bind(...values).all()).results;
   const live = await all('SELECT name, min(created_at) AS since FROM subscriptions sub WHERE identity_id = ? AND ' + AVAILABLE_SUB + ' GROUP BY name', identity, now, now);
   const state = Object.fromEntries((await all("SELECT key, value FROM state WHERE identity_id = ? AND key IN ('last_tick', 'last_scan', 'last_ok_scan')", identity)).map(row => [row.key, row.value]));
-  const legacyMatch = 'sub.identity_id = s.identity_id AND s.key = ? || sub.name';
   const missing = await all(`SELECT 1 FROM subscriptions sub WHERE sub.identity_id = ? AND NOT (${AVAILABLE_SUB})
     UNION ALL SELECT 1 FROM state s WHERE s.identity_id = ? AND
     ((s.key GLOB ? AND NOT EXISTS (SELECT 1 FROM subscriptions sub WHERE sub.identity_id = s.identity_id
       AND s.key = ${expectedKeySql} AND ${AVAILABLE_SUB}))
-    OR (s.key GLOB ? AND (CAST(s.value AS REAL) > ? OR EXISTS (SELECT 1 FROM subscriptions sub WHERE ${legacyMatch}))
-      AND NOT EXISTS (SELECT 1 FROM subscriptions sub WHERE ${legacyMatch} AND CAST(s.value AS REAL) = sub.expires_at AND ${AVAILABLE_SUB}))) LIMIT 1`,
-  identity, now, now, identity, EXPECTED + '*', EXPECTED, now, now, LEGACY_EXPECTED + '*', now - LIFETIME_MS, LEGACY_EXPECTED, LEGACY_EXPECTED, now, now);
+    OR (s.key GLOB ? AND CAST(s.value AS REAL) > ?
+      AND NOT EXISTS (SELECT 1 FROM subscriptions sub WHERE sub.identity_id = s.identity_id AND s.key = ? || sub.name
+        AND CAST(s.value AS REAL) = sub.expires_at AND ${AVAILABLE_SUB}))) LIMIT 1`,
+  identity, now, now, identity, EXPECTED + '*', EXPECTED, now, now, LEGACY_EXPECTED + '*', now - LIFETIME_MS, LEGACY_EXPECTED, now, now);
   const problems = [];
   if (missing.length) problems.push('subscription_lapsed');
   if ((live.length || missing.length) && !(Date.parse(state.last_tick) > now - STALE_MS)) problems.push('schedule_stopped');
