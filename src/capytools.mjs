@@ -2,7 +2,9 @@
 //
 // Most tool names, inputs and descriptions come from the pinned contract in contracts/contract.json.
 // Only the allowed pinned operations and the current operations below are advertised or performed.
+import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/server/validators/cf-worker';
 import contract from '../contracts/contract.json' with { type: 'json' };
+import { projectOperationOffered, restrictedIdentity } from './capy-access.mjs';
 import { boundedText, unb64 } from './crypto.mjs';
 
 const ORIGIN = 'https://api.capy.ai', MAX_BYTES = 1_000_000, MAX_ERROR_BYTES = 65_536, TIMEOUT_MS = 30_000, UPLOAD_MS = 60_000;
@@ -12,17 +14,18 @@ const RESOURCE_ID = /^[A-Za-z0-9_-]{1,191}$/;
 const ERROR_TAGS = new Set([...contract.error_tags, 'capy/CrewRefused']);
 const CREW_REASONS = new Set(['not_found', 'cross_org', 'not_root', 'captain', 'archived', 'related', 'owner_outside',
   'widening', 'narrowing', 'cross_project', 'device_access', 'moved', 'not_in_crew']);
+const DOCK_REASONS = new Set(['offline', 'unverified', 'paused', 'revoked', 'source_not_allowed', 'project_not_allowed',
+  'consent_required', 'cloud_not_allowed', 'dock_full']);
 const ASSISTANT = /^\s*\[([^\]\r\n]*[^\]\s])\s*·\s*assistant\]\s*/;
 // Text the agent sends as itself is labelled with its name.
 const MESSAGE_FIELD = { 'messages.send': 'text', 'threads.create': 'message' };
 // A message may wait for the thread's current work or land at its next step. Capy's own default, interrupting
 // the running step, is not offered.
 const DELIVERY = ['queue', 'steer'];
-// Fields a kept operation accepts in Capy that the agent may not set through the bridge: secrets, acting as
-// someone else, who can see the work, where and on what model it runs, pull request authorship, back-dating,
-// and rewriting a thread's history. They are taken out of the tool's input, and a call carrying one is refused.
+// Fields excluded from the ordinary tools. Only dock and device can be enabled by the
+// operator, with the narrower schemas below. These checks also apply before dispatch.
 const GATED = {
-  'threads.create': ['environmentVariables', 'authorId', 'visibility', 'personal', 'device', 'machineSize', 'model', 'pullRequestAuthor'],
+  'threads.create': ['environmentVariables', 'authorId', 'visibility', 'personal', 'device', 'dock', 'machineSize', 'model', 'pullRequestAuthor'],
   'issues.create': ['visibility', 'createdAt', 'updatedAt'],
   'issues.update': ['visibility'],
   'messages.send': ['model', 'editOf', 'switchTo', 'pullRequestAuthor'],
@@ -36,7 +39,7 @@ const GATED = {
 // board states and the issue prefix, taking a thread over, creating a captain and starting a review. The three
 // progress streams are long-lived responses and are not built.
 export const OPERATIONS = new Set([
-  'attachments.download', 'attachments.list', 'captains.crew', 'captains.digest', 'captains.get', 'captains.list', 'folders.list', 'folders.threads',
+  'attachments.download', 'attachments.list', 'captains.crew', 'captains.digest', 'captains.get', 'captains.list', 'docks.list', 'folders.list', 'folders.threads',
   'issues.comments', 'issues.fileDownload', 'issues.get', 'issues.labels', 'issues.list', 'issues.prefix', 'issues.relations', 'issues.states', 'issues.timeline',
   'messages.list', 'messages.versions', 'projects.get', 'projects.list', 'reviews.round', 'subagents.get', 'subagents.list', 'subagents.messages',
   'tasks.get', 'tasks.list', 'tasks.messages', 'threads.get', 'threads.list', 'users.list',
@@ -47,15 +50,34 @@ export const OPERATIONS = new Set([
 ]);
 
 const ID_INPUT = { type: 'string', pattern: RESOURCE_ID.source };
+const isId = value => typeof value === 'string' && RESOURCE_ID.test(value);
+const targetsEnabled = env => env.CAPY_EXECUTION_TARGETS_ENABLED === 'true' && !restrictedIdentity(env);
+const DOCK_INPUT = { ...ID_INPUT, description: 'An approved dock or pool ID from capy_docks_list. Omit to leave placement unchanged.' };
+// Keep the two workspace shapes from the reviewed contract. A paired device is distinct
+// from an organization dock. No bridge tool enumerates paths or pairs a new device.
+const DEVICE_INPUT = structuredClone(contract.schemas.DeviceTarget);
+DEVICE_INPUT.description = 'A paired device and workspace the user approved. Use either device or dock, never both.';
+DEVICE_INPUT.properties.deviceId = ID_INPUT;
+for (const branch of DEVICE_INPUT.properties.workspace.anyOf) {
+  const fields = branch.properties, text = { type: 'string', pattern: '\\S', not: { pattern: '[\\u0000-\\u001f\\u007f]' }, maxLength: 4096 };
+  fields.root = text;
+  for (const key of ['roots', 'base']) if (fields[key]) fields[key].additionalProperties = text;
+  if (fields.repos) fields.repos.items = text;
+}
+const validDevice = new CfWorkerJsonSchemaValidator().getValidator(DEVICE_INPUT);
 const pathId = name => ({ name, in: 'path', required: true, schema: ID_INPUT });
 const AUTOMATION = pathId('automationId'), CAPTAIN = pathId('captainId');
 const REPO = { type: 'string', maxLength: 140, pattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' };
 const PR_NUMBER = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
-// Explicit updates to two existing reads, reviewed against Capy's 2026-12-06 public schema.
+// Explicit updates to pinned reads, including the restricted output of the dock catalog.
 // These retain the pinned operation IDs, paths, and permissions. Omitting limit keeps the
 // existing no-query request and Capy's default page size; an explicit limit is bounded to 50.
 const PAGE_LIMIT = { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 50 } };
 const READ_UPDATES = {
+  'docks.list': {
+    description: 'List organization docks and pools, their IDs, availability and allowed sources. Paired devices are separate',
+    parameters: [], selectResult: dockCatalog,
+  },
   'captains.list': {
     description: 'List visible Captains; pass a returned cursor unchanged to read the next page. Optional limit is 1–50; omitting it keeps Capy’s default',
     parameters: [PAGE_LIMIT, { name: 'cursor', in: 'query', required: false,
@@ -79,14 +101,34 @@ function validReadPage(op, args) {
 }
 const EDIT_AUTOMATION = ['name', 'description'];
 const automationSummary = ({ id, projectId, name, description, enabled, deleted }) => ({ id, projectId, name, description, enabled, deleted });
-function automationEditReceipt(data, { automationId }) {
+function automationRead(data, { automationId }, env) {
+  const summary = automationSummary(data);
+  if (!targetsEnabled(env) || data.dock === undefined) return summary;
+  return data.id === automationId && isId(data.dock) ? { ...summary, dock: data.dock } : null;
+}
+function automationEditReceipt(data, { automationId, dock }) {
+  if (dock !== undefined && data.dock !== dock) return null;
   const summary = automationSummary(data), { id, projectId, name, description, enabled, deleted } = summary;
+  if (dock !== undefined) summary.dock = dock;
   return typeof id === 'string' && id === automationId && typeof projectId === 'string' && projectId.length > 0 && typeof name === 'string'
     && (typeof description === 'string' || description === null) && typeof enabled === 'boolean' && typeof deleted === 'boolean' ? summary : null;
 }
 // Capy's answers about models and runs are cut down to fixed fields: no billing connection, routing, run thread
 // or failure text. An answer that is not in the expected shape is not passed on.
 const STATUS = /^[a-z_]{1,32}$/, time = value => typeof value === 'string' ? value : null;
+function dockCatalog({ docks, pools }) {
+  if (!Array.isArray(docks) || !docks.every(d => isId(d?.id) && typeof d.name === 'string'
+    && (d.poolId === undefined || isId(d.poolId)) && ['added', 'connected', 'verified', 'revoked'].includes(d.state)
+    && ['online', 'available', 'paused', 'verified', 'default'].every(key => typeof d[key] === 'boolean')
+    && Array.isArray(d.sources) && d.sources.every(s => typeof s === 'string' && STATUS.test(s)))) return null;
+  if (pools !== undefined && (!Array.isArray(pools) || !pools.every(p => isId(p?.id) && typeof p.name === 'string'
+    && Array.isArray(p.dockIds) && p.dockIds.every(isId) && Number.isSafeInteger(p.onlineCount)
+    && p.onlineCount >= 0 && typeof p.default === 'boolean'))) return null;
+  const result = { docks: docks.map(({ id, name, poolId, state, online, available, paused, verified, sources, default: primary }) =>
+    ({ id, name, ...(poolId ? { poolId } : {}), state, online, available, paused, verified, sources, default: primary })) };
+  if (pools) result.pools = pools.map(({ id, name, dockIds, onlineCount, default: primary }) => ({ id, name, dockIds, onlineCount, default: primary }));
+  return result;
+}
 function modelCatalog(data) {
   if (!Array.isArray(data.items) || !data.items.every(model => typeof model?.id === 'string' && typeof model.name === 'string')) return null;
   return { items: data.items.map(({ id, name }) => ({ id, name })), default: typeof data.default?.modelId === 'string' ? { modelId: data.default.modelId } : null };
@@ -106,11 +148,11 @@ const CURRENT_OPERATIONS = [
       { name: 'prNumber', in: 'query', required: true, schema: PR_NUMBER },
     ] },
   { operation_id: 'automations.get', name: 'capy_automation_get', method: 'GET', path: '/api/v1/automations/{automationId}', category: 'read',
-    description: 'Read an automation’s name, description and enabled or deleted state', parameters: [AUTOMATION], selectResult: automationSummary },
+    description: 'Read an automation’s name, description and enabled or deleted state, plus its dock when available', parameters: [AUTOMATION], selectResult: automationRead },
   { operation_id: 'automations.listRuns', name: 'capy_automation_runs_list', method: 'GET', path: '/api/v1/automations/{automationId}/runs', category: 'read',
     description: 'List the IDs, statuses and times of recent runs of a Capy automation', parameters: [AUTOMATION, { name: 'limit', in: 'query', required: false }], selectResult: runsPage },
   { operation_id: 'automations.update', name: 'capy_automation_update', method: 'PATCH', path: '/api/v1/automations/{automationId}', category: 'write',
-    description: 'Change an automation’s name or description only', parameters: [AUTOMATION], selectResult: automationEditReceipt,
+    description: 'Change an automation’s name or description', parameters: [AUTOMATION], selectResult: automationEditReceipt,
     body: { properties: { name: { type: 'string', minLength: 1 }, description: { type: 'string' } } } },
   { operation_id: 'automations.cancelRun', name: 'capy_automation_run_cancel', method: 'POST', path: '/api/v1/automations/{automationId}/runs/{runId}/cancel', category: 'write',
     description: 'Cancel a specific automation run without changing its automation', parameters: [AUTOMATION, pathId('runId')], selectResult: cancelReceipt },
@@ -156,6 +198,9 @@ function inputSchema(op) {
   }
   for (const key of ['requestId', 'clientKey', 'idempotencyKey']) if (key in properties && !required.includes(key)) required.push(key);
   for (const key of GATED[op.operation_id] ?? []) delete properties[key];
+  if (op.operation_id === 'threads.create') {
+    properties.captainId = { ...ID_INPUT, description: 'Start a new crew thread under this Captain in projectId. It inherits the Captain’s visibility. To continue the Captain’s chat use capy_message_send with its ID as threadId.' };
+  }
   if (op.operation_id === 'messages.send') {
     properties.delivery = { type: 'string', enum: DELIVERY, default: 'queue', description: 'queue waits until the current work finishes; steer lands at the agent\'s next step with nothing cancelled.' };
     properties.files.maxItems = 10;
@@ -163,6 +208,30 @@ function inputSchema(op) {
   if (op.operation_id === 'files.upload') properties.files.maxItems = 10;
   return { type: 'object', properties, required, additionalProperties: false, $defs: definitions(properties),
     ...(op.operation_id === 'automations.update' ? { anyOf: EDIT_AUTOMATION.map(name => ({ required: [name] })) } : {}) };
+}
+
+// Derive both the advertised fields and the dispatch allowlist from the resolved identity.
+// Never mutate a cached schema shared by another connection.
+function configuredSchema(env, operation, schema) {
+  if (operation !== 'threads.create' && operation !== 'automations.update') return schema;
+  const targets = targetsEnabled(env);
+  if (operation === 'automations.update') {
+    return targets ? { ...schema, properties: { ...schema.properties, dock: DOCK_INPUT },
+      anyOf: [...schema.anyOf, { required: ['dock'] }] } : schema;
+  }
+  if (!targets && env.OWNERSHIP_ENABLED !== 'true') return schema;
+  const properties = { ...schema.properties };
+  // Creation under an existing parent is outside the current ownership protocol.
+  if (env.OWNERSHIP_ENABLED === 'true') delete properties.captainId;
+  if (targets) return { ...schema, properties: { ...properties, dock: DOCK_INPUT, device: DEVICE_INPUT }, not: { required: ['dock', 'device'] } };
+  return { ...schema, properties };
+}
+
+export function configuredCapyTool(env, tool) {
+  const operation = capyOperation(tool.name), inputSchema = configuredSchema(env, operation, tool.inputSchema);
+  if (inputSchema === tool.inputSchema) return tool;
+  const description = operation === 'automations.update' ? tool.description + ' You can also select a dock or pool for future runs.' : tool.description;
+  return { ...tool, inputSchema, description };
 }
 
 const result = data => ({ content: [{ type: 'text', text: JSON.stringify(data) }], ...(data && typeof data === 'object' && !Array.isArray(data) ? { structuredContent: data } : {}) });
@@ -179,17 +248,23 @@ function labelled(text, name) {
 
 // Pass through only fixed error fields, never Capy's messages.
 async function refusal(response, write) {
-  let tag, crew, retry = Number(response.headers.get('Retry-After'));
+  let tag, details, retry = Number(response.headers.get('Retry-After'));
   try {
     const body = JSON.parse(await boundedText(response, MAX_ERROR_BYTES));
     if (ERROR_TAGS.has(body._tag)) tag = body._tag;
     if (response.status === 409 && tag === 'capy/CrewRefused' && CREW_REASONS.has(body.reason)) {
-      crew = { reason: body.reason, ...(typeof body.confirmable === 'boolean' ? { confirmable: body.confirmable } : {}) };
+      details = { reason: body.reason, ...(typeof body.confirmable === 'boolean' ? { confirmable: body.confirmable } : {}) };
+    }
+    if (response.status === 409 && tag === 'capy/DockRefused' && DOCK_REASONS.has(body.reason)) details = { reason: body.reason };
+    if (response.status === 403 && tag === 'capy/DeviceAccessDenied') {
+      details = {};
+      if (['requested', 'denied', 'revoked', 'none'].includes(body.status)) details.deviceAccessStatus = body.status;
+      if (typeof body.held === 'boolean') details.held = body.held;
     }
     if (Number.isInteger(body.retryAfterSeconds)) retry = Math.max(retry || 0, body.retryAfterSeconds);
   } catch { /* an unreadable error body leaves only the status */ }
-  const uncertain = write && (response.status >= 500 || (response.status >= 300 && response.status < 400));
-  return failure('upstream_http_error', { status: response.status, ...(tag ? { tag } : {}), ...crew, ...(retry > 0 && retry <= 604800 ? { retryAfterSeconds: retry } : {}),
+  const uncertain = write && (details?.held === true || response.status >= 500 || (response.status >= 300 && response.status < 400));
+  return failure('upstream_http_error', { status: response.status, ...(tag ? { tag } : {}), ...details, ...(retry > 0 && retry <= 604800 ? { retryAfterSeconds: retry } : {}),
     ...(uncertain ? { writeMayHaveSucceeded: true } : {}) });
 }
 
@@ -220,10 +295,14 @@ function storage(target) {
 
 // The checks here do not rely on the caller having validated the input against the tool's schema.
 async function call(env, op, schema, input) {
-  if (!offered(env, op.name)) return failure('tool_not_enabled');
+  if (!offered(env, op.name) || !projectOperationOffered(env, op.operation_id)) return failure('tool_not_enabled');
   if (!env.CAPY_API_KEY) return failure('bridge_has_no_capy_key');
+  schema = configuredSchema(env, op.operation_id, schema);
   if (Object.keys(input).some(key => !Object.hasOwn(schema.properties, key))) return failure('field_not_permitted');
   if (!validReadPage(op, input)) return failure('invalid_arguments');
+  if (op.operation_id === 'threads.create' && Object.hasOwn(input, 'captainId') && !isId(input.captainId)) return failure('invalid_arguments');
+  if (Object.hasOwn(input, 'dock') && !isId(input.dock)) return failure('invalid_arguments');
+  if (Object.hasOwn(input, 'device') && (Object.hasOwn(input, 'dock') || !validDevice(input.device).valid)) return failure('invalid_arguments');
   const args = structuredClone(input), field = MESSAGE_FIELD[op.operation_id];
   if (field) {
     args[field] = labelled(args[field], env.BRIDGE_PROFILE_NAME || env.TARGET[0].toUpperCase() + env.TARGET.slice(1));
@@ -231,7 +310,7 @@ async function call(env, op, schema, input) {
   }
   // Checked here as well as in the tool's schema, because leaving delivery out means interrupt to Capy.
   if (op.operation_id === 'messages.send' && !DELIVERY.includes(args.delivery ??= 'queue')) return failure('delivery_not_permitted');
-  if (op.operation_id === 'automations.update' && !EDIT_AUTOMATION.some(name => Object.hasOwn(args, name))) return failure('invalid_arguments');
+  if (op.operation_id === 'automations.update' && !Object.keys(args).some(key => key !== 'automationId')) return failure('invalid_arguments');
   if (op.operation_id === 'captains.addCrew') args.confirmAccess = false;
   let path = op.path;
   const query = new URLSearchParams();
@@ -248,7 +327,7 @@ async function call(env, op, schema, input) {
   if (answer.failed) return answer.failed;
   if (op.operation_id === 'files.upload' && !(Array.isArray(answer.data?.targets) && answer.data.targets.every(storage))) return failure('unsafe_upload_target');
   if (!op.selectResult) return result(answer.data);
-  const selected = answer.data && typeof answer.data === 'object' && !Array.isArray(answer.data) ? op.selectResult(answer.data, input) : null;
+  const selected = answer.data && typeof answer.data === 'object' && !Array.isArray(answer.data) ? op.selectResult(answer.data, input, env) : null;
   return selected === null ? failure('unverifiable_answer', op.method === 'GET' ? {} : { writeMayHaveSucceeded: true }) : result(selected);
 }
 
@@ -278,7 +357,10 @@ async function upload(env, args) {
 
 const NOTES = {
   'files.upload': 'For a file too large for capy_file_upload: answers with a url per file, to which you PUT the bytes with exactly the declared Content-Type and Content-Length and no Authorization header. The bridge does not see that PUT and cannot confirm it. ',
-  'messages.send': 'Attach a file with files: [{ fileId, name }] after uploading it. ',
+  'threads.create': 'Starts new work. Use a unique requestId and reuse it only for the same request. ',
+  'captains.get': 'The Captain’s id is its conversation threadId. Check needsYou and ask for pending requests. ',
+  'messages.list': 'Use the Captain’s ID as threadId for its conversation. Without a cursor this starts at the oldest page. Pass cursor as after to read newer messages or beforeCursor as before for older ones. Null ends paging. If the cursor repeats, pause until messages settle. ',
+  'messages.send': 'To continue a Captain’s conversation, use its ID as threadId. Use the same clientKey only for an identical send. Attach a file with files: [{ fileId, name }] after uploading it. ',
 };
 
 const EXPOSED_OPERATIONS = contract.operations.filter(op => OPERATIONS.has(op.operation_id)).map(currentPinnedRead).concat(CURRENT_OPERATIONS);

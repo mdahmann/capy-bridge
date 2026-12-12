@@ -29,7 +29,7 @@ export async function resolveWorkResource(env, value) {
 // There is no trustworthy project boundary on these public operations, including the
 // untyped thread/PR refs used by issues.link/unlink. They remain available to an all-project
 // principal; a restricted identity gets only surfaces that can be checked.
-const UNSCOPED = new Set(['folders.list', 'folders.threads', 'folders.file', 'folders.unfile',
+const UNSCOPED = new Set(['docks.list', 'folders.list', 'folders.threads', 'folders.file', 'folders.unfile',
   'users.list', 'reviews.round', 'reviews.pull', 'reviews.updateFindingStatuses',
   'tasks.get', 'tasks.messages', 'subagents.get', 'subagents.messages', 'captains.digest',
   'issues.labels', 'issues.states', 'issues.prefix', 'issues.createLabel', 'issues.updateLabel', 'issues.deleteLabel',
@@ -57,10 +57,15 @@ export async function authorizeCapyOperation(env, operation, input) {
   for (const id of new Set([args.code, args.parent, args.issue].filter(value => value != null))) {
     resources.push(await resolveWorkResource(env, { kind: 'issue', id }));
   }
-  if (args.captainId && restricted) {
+  const creatingCrew = operation === 'threads.create' && Object.hasOwn(args, 'captainId');
+  if (creatingCrew || (args.captainId && restricted)) {
     if (!validId(args.captainId)) refuse('invalid_resource_id');
-    const captain = await capy(env, '/captains/' + args.captainId);
-    requireProject(env, captain.projectId);
+    const captain = await capy(env, '/captains/' + args.captainId).catch(() => refuse('unverifiable_work_resource'));
+    // A new crew thread inherits the Captain's visibility. The key might be allowed in
+    // both projects, so an allowlist check alone cannot establish the intended destination.
+    if (creatingCrew && captain?.id !== args.captainId) refuse('unverifiable_work_resource');
+    const project = requireProject(env, captain?.projectId);
+    if (creatingCrew && project !== args.projectId) refuse();
   }
   if (args.automationId && restricted) {
     if (!validId(args.automationId)) refuse('invalid_resource_id');

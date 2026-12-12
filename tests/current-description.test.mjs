@@ -8,7 +8,9 @@ import { environment } from './d1.mjs';
 import { fakeCapy, rpc, tokens } from './helpers.mjs';
 import { OPTIONAL_WRITES } from '../src/capytools.mjs';
 
-const PLAIN_SHAPE = 'f64cdae1acf91a66c753fc348ca85f296d4597c3850d9de21286cceb55bd31cd', ALL_SHAPE = '45e5dc897951043e167f9f1b548e9905d447cedb49503f342371efdf5663924c';
+const PLAIN_SHAPE = 'ea5770bf8f53ed26f20cf9d823219e7f527640b875deef9ccfb7b9013844c83e';
+const WRITER_SHAPE = '9e032f7893671bcfb8f2d8c73c8dc6e21ad149266af0c7d334c21ec085459846';
+const ALL_SHAPE = '1bc22bdedb91d5ef7e3899ff281406a6d9348081680a5ca915d1bcf7d4290d26';
 const sha = value => createHash('sha256').update(value).digest('hex');
 async function connected(t, settings = {}) {
   const env = { ...environment(), ...settings }, access = (await tokens(env)).body.access_token, { capy } = fakeCapy(t), sent = [];
@@ -23,11 +25,13 @@ const shape = tools => sha(JSON.stringify(tools.map(tool => [tool.name, Object.k
   .sort((a, b) => a[0].localeCompare(b[0]))));
 
 test('the tools, their fields and their required fields are exactly the reviewed set, with and without the optional writes', async t => {
-  const plain = await (await connected(t)).tools(), all = await (await connected(t, { CAPY_OPTIONAL_WRITES: OPTIONAL_WRITES.join(',') })).tools();
-  assert.deepEqual([plain.length, all.length], [70, 75]);
+  const writes = { CAPY_OPTIONAL_WRITES: OPTIONAL_WRITES.join(',') };
+  const plain = await (await connected(t)).tools(), writer = await (await connected(t, writes)).tools();
+  const all = await (await connected(t, { ...writes, CAPY_EXECUTION_TARGETS_ENABLED: 'true' })).tools();
+  assert.deepEqual([plain.length, writer.length, all.length], [71, 76, 76]);
   // Pinned from the reviewed catalogue. A new field on any existing tool, a field that stops being required, or a
   // tool that appears or disappears changes these, and has to be reviewed before the pin moves.
-  assert.deepEqual([shape(plain), shape(all)], [PLAIN_SHAPE, ALL_SHAPE]);
+  assert.deepEqual([shape(plain), shape(writer), shape(all)], [PLAIN_SHAPE, WRITER_SHAPE, ALL_SHAPE]);
 });
 
 test('project scope is this project\'s own rule: threads cannot be listed or created without a project', async t => {
@@ -35,10 +39,10 @@ test('project scope is this project\'s own rule: threads cannot be listed or cre
   const tools = Object.fromEntries((await w.tools()).map(tool => [tool.name, tool.inputSchema]));
   assert.ok(tools.capy_threads_list.required.includes('projectId'));
   assert.ok(tools.capy_thread_create.required.includes('projectId'));
-  assert.equal('captainId' in tools.capy_thread_create.properties, false);
+  assert.ok('captainId' in tools.capy_thread_create.properties);
   assert.notDeepEqual(refusal(await w.call('capy_threads_list', {})), ['accepted']);
   assert.notDeepEqual(refusal(await w.call('capy_thread_create', { requestId: 'request-1', message: 'hello' })), ['accepted']);
-  assert.notDeepEqual(refusal(await w.call('capy_thread_create', { requestId: 'request-1', projectId: 'project_1', message: 'hello', captainId: 'captain_1' })), ['accepted']);
+  assert.notDeepEqual(refusal(await w.call('capy_thread_create', { requestId: 'request-1', message: 'hello', captainId: 'captain_1' })), ['accepted']);
   assert.equal(w.sent.length, 0);
   assert.deepEqual(refusal(await w.call('capy_threads_list', { projectId: 'project_1' })), ['accepted']);
   assert.equal(w.sent.length, 1);
@@ -48,19 +52,16 @@ test('project scope is this project\'s own rule: threads cannot be listed or cre
 // The exhaustive denied-operation and optional-write behavior is exercised in capytools.test.mjs.
 test('the reviewed field policy remains pinned', () => {
   const rows = readFileSync(new URL('../contracts/field-policy.csv', import.meta.url), 'utf8').trim().split('\n').slice(1);
-  assert.deepEqual(rows, ['threads.list,projectId,require', 'threads.create,projectId,require', 'threads.create,captainId,deny',
-    'threads.create,dock,deny', 'automations.create,dock,deny', 'automations.update,dock,deny']);
+  assert.deepEqual(rows, ['threads.list,projectId,require', 'threads.create,projectId,require', 'automations.create,dock,deny']);
 });
 
-test('the operation that lists docks is not offered, and where work runs cannot be chosen through any tool', async t => {
-  for (const settings of [{}, { CAPY_OPTIONAL_WRITES: OPTIONAL_WRITES.join(',') }]) {
-    const w = await connected(t, settings), tools = await w.tools();
-    assert.equal(tools.some(tool => /dock/i.test(tool.name)), false);
-    assert.deepEqual(tools.filter(tool => Object.keys(tool.inputSchema.properties ?? {}).some(field => /dock/i.test(field))).map(tool => tool.name), []);
-    assert.notDeepEqual(refusal(await w.call('capy_docks_list', {})), ['accepted']);
-    assert.notDeepEqual(refusal(await w.call('capy_thread_create', { requestId: 'request-1', projectId: 'project_1', message: 'hello', dock: 'dock_1' })), ['accepted']);
+test('optional write grants alone and unrecognized execution settings never enable target selection', async t => {
+  for (const setting of [undefined, 'false', 'TRUE', true]) {
+    const w = await connected(t, { CAPY_OPTIONAL_WRITES: OPTIONAL_WRITES.join(','), CAPY_EXECUTION_TARGETS_ENABLED: setting });
+    for (const { inputSchema } of await w.tools()) {
+      assert.ok(!('dock' in inputSchema.properties) && !('device' in inputSchema.properties));
+    }
+    assert.deepEqual(refusal(await w.call('capy_automation_update', { automationId: 'automation_1', name: 'Edit', dock: 'dock_1' })), ['tool', 'invalid_arguments']);
     assert.equal(w.sent.length, 0);
-    assert.deepEqual(refusal(await w.call('capy_thread_create', { requestId: 'request-1', projectId: 'project_1', message: 'hello' })), ['accepted']);
-    assert.equal(w.sent.length, 1);
   }
 });

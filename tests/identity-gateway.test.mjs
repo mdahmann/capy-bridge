@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identityEnvironment, connection, fakeIdentityCapy, HARBOR, HOME } from './identity-fixtures.mjs';
+import { identityEnvironment, connection, fakeIdentityCapy, HARBOR, LAGOON, HOME } from './identity-fixtures.mjs';
 
 test('one MCP URL selects an immutable principal and Kiwi cannot read Home by indirect thread ID', async t => {
   const env = identityEnvironment(false), f = fakeIdentityCapy(t);
@@ -32,6 +32,28 @@ test('restricted lists and usage catalog cannot widen to another project or flee
   const catalog = await kiwi.catalog();
   assert.ok(!catalog.some(x => x.name === 'capy_usage_balance'));
   assert.ok(!catalog.some(x => x.name === 'capy_review_pull'));
+});
+
+test('project-limited profiles cannot route work globally or create crew in a different allowed project', async t => {
+  const env = { ...identityEnvironment(false), CAPY_EXECUTION_TARGETS_ENABLED: 'true', CAPY_OPTIONAL_WRITES: 'capy_automation_update' };
+  const f = fakeIdentityCapy(t), kiwi = await connection(env, 'kiwi_crew'), full = await connection(env, 'legacy');
+  assert.ok((await full.catalog()).some(tool => tool.name === 'capy_docks_list'));
+  const catalog = await kiwi.catalog();
+  assert.ok(!catalog.some(tool => tool.name === 'capy_docks_list'));
+  for (const name of ['capy_thread_create', 'capy_automation_update']) {
+    const fields = catalog.find(tool => tool.name === name).inputSchema.properties;
+    assert.ok(!('dock' in fields) && !('device' in fields));
+  }
+  const args = { projectId: HARBOR, requestId: 'start-1', message: 'Build', captainId: 'jam_captain' };
+  assert.equal((await kiwi.tool('capy_thread_create', { ...args, dock: 'dock_1' })).structuredContent.error.code, 'invalid_arguments');
+  assert.equal(f.calls.length, 0);
+  let projectId = LAGOON;
+  f.intercept(call => Response.json({ id: call.method === 'GET' ? args.captainId : 'jam_new', projectId }));
+  assert.equal((await kiwi.tool('capy_thread_create', args)).structuredContent.error.code, 'project_not_permitted');
+  projectId = HARBOR;
+  assert.equal((await kiwi.tool('capy_thread_create', args)).structuredContent.id, 'jam_new');
+  assert.deepEqual(f.calls.map(c => c.method), ['GET', 'GET', 'POST']);
+  assert.ok(f.calls.every(c => c.auth === 'Bearer test_kiwi_crew'));
 });
 
 test('old Capy write tool cannot bypass ownership, another chat, or another principal', async t => {
@@ -78,12 +100,32 @@ test('unknown upstream write remains blocked and cannot be automatically handed 
   assert.equal(handoff.structuredContent.error.code, 'ownership_handoff_refused');
 });
 
-test('ordinary create tool binds its owner before returning and duplicate requests create nothing new', async t => {
+test('held device messages retain an uncertain ownership receipt without retrying or leaking private names', async t => {
   const env = identityEnvironment(), f = fakeIdentityCapy(t), crew = await connection(env, 'tundra_crew');
+  const { worker_id, worker_token } = await crew.worker('Build'), threadId = 'thread_harbor';
+  f.threads.set(threadId, { projectId: HARBOR, messages: [] });
+  await crew.tool('bridge_owner_claim', { worker_id, worker_token, resource_kind: 'thread', resource_id: threadId });
+  const args = { threadId, text: 'Continue', clientKey: 'send-1', bridge_owner: { worker_id, worker_token, epoch: 1, request_id: 'send-1' } };
+  const tag = 'capy/DeviceAccessDenied';
+  f.intercept(c => c.method === 'POST' ? Response.json({ _tag: tag, status: 'requested', held: true, deviceName: 'private', deviceId: 'hidden' }, { status: 403 }) : null);
+  const answer = (await crew.tool('capy_message_send', args)).structuredContent;
+  assert.deepEqual(answer.error, { code: 'upstream_http_error', status: 403, tag, deviceAccessStatus: 'requested', held: true, writeMayHaveSucceeded: true });
+  assert.equal(answer.bridge_ownership.state, 'uncertain');
+  assert.equal((await crew.tool('capy_message_send', args)).structuredContent.error.code, 'ownership_operation_pending');
+  assert.equal(f.calls.filter(c => c.method === 'POST').length, 1);
+});
+
+test('ordinary create tool binds its owner before returning and duplicate requests create nothing new', async t => {
+  const env = { ...identityEnvironment(), CAPY_EXECUTION_TARGETS_ENABLED: 'true', CAPY_OPTIONAL_WRITES: 'capy_automation_update' };
+  const f = fakeIdentityCapy(t), crew = await connection(env, 'tundra_crew');
   const a = await crew.worker('Build');
   f.intercept(call => call.path === '/api/v1/threads' && call.method === 'POST' ? Response.json({ id: 'thread_created', projectId: HARBOR }) : null);
-  const args = { projectId: HARBOR, requestId: 'create-1', message: 'Build this feature.',
+  const args = { projectId: HARBOR, requestId: 'create-1', message: 'Build this feature.', dock: 'dock_1',
     bridge_owner: { worker_id: a.worker_id, worker_token: a.worker_token, request_id: 'create-1' } };
+  const tools = await crew.catalog();
+  assert.ok(!tools.some(tool => tool.name === 'capy_automation_update'));
+  assert.ok(!('captainId' in tools.find(tool => tool.name === 'capy_thread_create').inputSchema.properties));
+  assert.equal((await crew.tool('capy_thread_create', { ...args, captainId: 'jam_parent' })).structuredContent.error.code, 'invalid_arguments');
   const created = await crew.tool('capy_thread_create', args);
   assert.equal(created.isError, undefined);
   assert.equal(created.structuredContent.bridge_creation.state, 'applied');
@@ -92,8 +134,11 @@ test('ordinary create tool binds its owner before returning and duplicate reques
   assert.equal(stored.owner_worker_id, a.worker_id);
   const duplicate = await crew.tool('capy_thread_create', args);
   assert.equal(duplicate.structuredContent.bridge_creation.duplicate, true);
+  const conflict = await crew.tool('capy_thread_create', { ...args, dock: 'dock_2' });
+  assert.equal(conflict.structuredContent.error.code, 'ownership_idempotency_conflict');
   const posts = f.calls.filter(call => call.method === 'POST');
   assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.dock, 'dock_1');
   assert.match(posts[0].body.requestId, /^bridge_[a-f0-9]{64}$/);
   assert.ok(!('bridge_owner' in posts[0].body));
 });
@@ -116,6 +161,13 @@ test('revocation during an indirect-resource preflight prevents an ordinary ungu
   f.intercept(async call => { if (call.method === 'GET') await env.DB.prepare('DELETE FROM oauth_tokens WHERE grant_id=?').bind(conn.grant).run(); });
   const answer = await conn.tool('capy_message_send', { threadId: 'thread_harbor', text: 'Continue', clientKey: 'revoked' });
   assert.equal(answer.structuredContent.error.code, 'identity_unavailable');
+  const full = await connection(env, 'legacy');
+  f.intercept(async () => {
+    await env.DB.prepare('DELETE FROM oauth_tokens WHERE grant_id=?').bind(full.grant).run();
+    return Response.json({ id: 'jam_captain', projectId: HARBOR });
+  });
+  const create = await full.tool('capy_thread_create', { projectId: HARBOR, captainId: 'jam_captain', message: 'Build', requestId: 'revoked' });
+  assert.equal(create.structuredContent.error.code, 'identity_unavailable');
   assert.equal(f.calls.filter(x => x.method === 'POST').length, 0);
 });
 

@@ -1,6 +1,6 @@
 // All ordinary Capy tools pass through the same identity/project/ownership boundary.
 // Callers cannot bypass an owned work item's fence by using the older message/update tool.
-import { capyOperation, failure } from './capytools.mjs';
+import { capyOperation, configuredCapyTool, failure } from './capytools.mjs';
 import { authorizeCapyOperation, filterCapyResult, projectOperationOffered, ProjectAccessError, restrictedIdentity } from './capy-access.mjs';
 import { OwnershipError, ownershipProofSchema, runOwnedMutation } from './ownership.mjs';
 import { identityEnabled, resolveIdentityEnvironment } from './identities.mjs';
@@ -34,7 +34,8 @@ export function guardedCapyTools(env, tools) {
   return tools.filter(tool => {
     const op = capyOperation(tool.name);
     return projectOperationOffered(env, op) && (!guarded || tool.annotations.readOnlyHint || FENCED.has(op) || CREATES.has(op) || op === 'files.upload');
-  }).map(tool => {
+  }).map(base => {
+    const tool = configuredCapyTool(env, base);
     const op = capyOperation(tool.name), fenced = guarded && !tool.annotations.readOnlyHint && FENCED.has(op), creates = guarded && CREATES.has(op);
     const inputSchema = fenced || creates ? { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, bridge_owner: creates ? creationProofSchema : ownershipProofSchema },
       required: [...tool.inputSchema.required ?? [], 'bridge_owner'] } : tool.inputSchema;
@@ -54,7 +55,9 @@ export function guardedCapyTools(env, tools) {
           }
           const { bridge_owner: proof, ...input } = args;
           if (!fenced && !creates && proof !== undefined) return failure('field_not_permitted');
-          const checked = restrictedIdentity(e) || fenced || creates ? await authorizeCapyOperation(e, op, input) : { args: input, resources: [] };
+          const crew = op === 'threads.create' && Object.hasOwn(input, 'captainId');
+          if (creates && crew) return failure('ownership_creation_parent_not_supported');
+          const checked = restrictedIdentity(e) || fenced || creates || crew ? await authorizeCapyOperation(e, op, input) : { args: input, resources: [] };
           let answer;
           if (creates) {
             if (checked.resources.length) return failure('ownership_creation_parent_not_supported');

@@ -8,7 +8,7 @@ import { capyTools, MAX_UPLOAD, OPERATIONS, OPTIONAL_WRITES } from '../src/capyt
 
 const contract = JSON.parse(readFileSync(new URL('../contracts/contract.json', import.meta.url), 'utf8'));
 // Written out here, not read from the source, so a change to what the agent may do has to be made twice.
-const KEPT = ['attachments.download', 'attachments.list', 'captains.crew', 'captains.digest', 'captains.get', 'captains.list', 'files.upload', 'folders.file', 'folders.list',
+const KEPT = ['attachments.download', 'attachments.list', 'captains.crew', 'captains.digest', 'captains.get', 'captains.list', 'docks.list', 'files.upload', 'folders.file', 'folders.list',
   'folders.pin', 'folders.threads', 'folders.unfile', 'folders.unpin', 'issues.comment', 'issues.comments', 'issues.create', 'issues.createLabel', 'issues.deleteLabel',
   'issues.fileDownload', 'issues.get', 'issues.labels', 'issues.link', 'issues.list', 'issues.prefix', 'issues.relate', 'issues.relations', 'issues.states', 'issues.timeline',
   'issues.unlink', 'issues.unrelate', 'issues.update', 'issues.updateLabel', 'messages.cancel', 'messages.interrupt', 'messages.list', 'messages.send', 'messages.sendNow',
@@ -30,6 +30,7 @@ const CURRENT_READS = ['capy_models_list', 'capy_review_pull', 'capy_automation_
 const CURRENT_WRITES = ['capy_automation_update', 'capy_automation_run_cancel', 'capy_captain_crew_add', 'capy_captain_crew_remove', 'capy_review_update_finding_statuses'];
 // A Worker set up as Tundra's is, with all five newer writes switched on. Without it a Worker has none of them.
 const WRITER = { CAPY_OPTIONAL_WRITES: CURRENT_WRITES.join(',') };
+const TARGETS = { CAPY_EXECUTION_TARGETS_ENABLED: 'true' };
 
 // A connected bridge whose stand-in Capy records every request and answers with w.answer.
 async function bridge(t, target = 'kiwi', settings = {}) {
@@ -49,7 +50,7 @@ test('offers the bridge tools, the kept Capy operations and the inline upload, a
   assert.deepEqual(OPTIONAL_WRITES, CURRENT_WRITES);
   assert.deepEqual([...OPERATIONS].sort(), KEPT);
   const kept = contract.operations.filter(op => KEPT.includes(op.operation_id));
-  assert.equal(kept.length, 61);
+  assert.equal(kept.length, 62);
   assert.deepEqual(listed.map(tool => tool.name), ['bridge_status', 'bridge_thread_watch_list', 'bridge_thread_watch_add', 'bridge_thread_watch_remove', ...kept.map(op => op.name), ...currentReads, ...currentWrites, 'capy_file_upload']);
   for (const name of ['capy_issue_comment', 'capy_message_send', 'capy_thread_create', 'capy_users_list', 'capy_files_prepare_upload']) assert.ok(listed.some(tool => tool.name === name), name);
   const validator = new CfWorkerJsonSchemaValidator();
@@ -89,6 +90,55 @@ test('reads the model catalog and an existing pull request review without starti
     ['GET', '/api/v1/reviews/pulls', '?repo=owner%2Frepo&prNumber=42', 'Bearer capy_test'],
     ['GET', '/api/v1/reviews/pulls', '?repo=owner%2Frepo&prNumber=42', 'Bearer capy_test'],
   ]);
+});
+
+test('dock discovery returns only placement metadata, with optional pools and no private configuration', async t => {
+  const w = await bridge(t);
+  const dock = { id: 'dock_1', name: 'Build host', poolId: 'pool_1', state: 'verified', online: true, available: true,
+    paused: false, verified: true, sources: ['api', 'automation_schedule'], default: false };
+  const pool = { id: 'pool_1', name: 'Build pool', dockIds: [dock.id], onlineCount: 1, default: true };
+  let page = { docks: [{ ...dock, projectIds: ['hidden'] }], pools: [{ ...pool, token: 'private' }], private: true };
+  w.answer = () => Response.json(page);
+  const read = (await w.tool('capy_docks_list')).result;
+  assert.deepEqual(read.structuredContent, { docks: [dock], pools: [pool] });
+  assert.deepEqual(JSON.parse(read.content[0].text), read.structuredContent);
+  assert.deepEqual(w.sent.map(({ method, path, search, body }) => [method, path, search, body]), [['GET', '/api/v1/docks', '', undefined]]);
+  page = { docks: [] };
+  assert.deepEqual((await w.tool('capy_docks_list')).result.structuredContent, page);
+  for (const malformed of [{ items: [] }, { docks: [{ ...dock, available: 'true' }] }, { docks: [{ ...dock, sources: [{}] }] },
+    { docks: [dock], pools: [{ ...pool, dockIds: [null] }] }]) {
+    page = malformed;
+    assert.deepEqual(error(await w.tool('capy_docks_list')), { code: 'unverifiable_answer' });
+  }
+});
+
+test('automation dock changes require both opt-ins and a receipt matching the requested target', async t => {
+  const args = { automationId: 'automation_1', dock: 'pool_1' };
+  const targets = await bridge(t, 'kiwi', TARGETS);
+  assert.equal((await targets.tool('capy_automation_update', args)).error.data.reason, 'unknown_tool');
+  const summary = { id: args.automationId, projectId: 'project_1', name: 'Build', description: null, enabled: true, deleted: false };
+  let dock = args.dock;
+  const reply = () => Response.json({ ...summary, dock, webhookUrl: 'private', prompt: 'private' });
+  targets.answer = reply;
+  const get = w => w.tool('capy_automation_get', { automationId: args.automationId });
+  assert.deepEqual((await get(targets)).result.structuredContent, { ...summary, dock });
+  const metadata = await bridge(t, 'kiwi', WRITER);
+  metadata.answer = reply;
+  assert.equal((await metadata.direct('capy_automation_update', args)).structuredContent.error.code, 'field_not_permitted');
+  assert.deepEqual((await get(metadata)).result.structuredContent, summary);
+  assert.deepEqual([...targets.sent, ...metadata.sent].map(r => r.method), ['GET', 'GET']);
+  const w = await bridge(t, 'kiwi', { ...TARGETS, CAPY_OPTIONAL_WRITES: 'capy_automation_update' });
+  w.answer = reply;
+  assert.deepEqual((await w.tool('capy_automation_update', args)).result.structuredContent, { ...summary, dock });
+  assert.deepEqual(w.sent.map(({ method, path, body }) => [method, path, body]), [['PATCH', '/api/v1/automations/automation_1', { dock }]]);
+  dock = 'dock_elsewhere';
+  assert.deepEqual(error(await w.tool('capy_automation_update', args)), { code: 'unverifiable_answer', writeMayHaveSucceeded: true });
+  for (const extra of [{ device: {} }, { dock: null }, { triggers: [] }])
+    assert.equal(error(await w.tool('capy_automation_update', { ...args, ...extra })).code, 'invalid_arguments');
+  assert.equal(w.sent.length, 2);
+  assert.deepEqual((await get(w)).result.structuredContent, { ...summary, dock });
+  dock = { private: true };
+  assert.deepEqual(error(await get(w)), { code: 'unverifiable_answer' });
 });
 
 test('reads automation metadata and runs, and omits unrelated or sensitive automation configuration', async t => {
@@ -178,8 +228,8 @@ test('a Worker lists and performs only the newer writes its setting names, and n
   const reader = await bridge(t), writer = await bridge(t, 'tundra', WRITER);
   const names = async w => (await w.listed()).map(tool => tool.name);
   const readerNames = await names(reader), writerNames = await names(writer);
-  assert.equal(readerNames.length, 70);
-  assert.equal(writerNames.length, 75);
+  assert.equal(readerNames.length, 71);
+  assert.equal(writerNames.length, 76);
   assert.deepEqual(writerNames.filter(name => !readerNames.includes(name)), CURRENT_WRITES);
   assert.deepEqual(readerNames, writerNames.filter(name => !CURRENT_WRITES.includes(name)));
   for (const name of CURRENT_READS) assert.ok(readerNames.includes(name), name);
@@ -244,9 +294,9 @@ test('every operation off the list is refused by name, whatever its method, and 
     'captains.addCrew', 'captains.removeCrew', 'reviews.updateFindingStatuses'];
   const w = await bridge(t), offList = contract.operations.filter(op => !KEPT.includes(op.operation_id)), ids = offList.map(op => op.operation_id);
   const off = offList.filter(op => !REVIEWED.includes(op.operation_id));
-  assert.deepEqual([contract.operations.length, offList.length, off.length], [122, 61, 52]);
+  assert.deepEqual([contract.operations.length, offList.length, off.length], [122, 60, 51]);
   for (const id of REVIEWED) assert.ok(ids.includes(id), id);
-  for (const id of ['automations.trigger', 'automations.rotateWebhook', 'threads.attachProject', 'threads.detachProject']) assert.ok(off.some(op => op.operation_id === id), id);
+  for (const id of ['automations.create', 'automations.trigger', 'automations.rotateWebhook', 'threads.attachProject', 'threads.detachProject']) assert.ok(off.some(op => op.operation_id === id), id);
   assert.deepEqual([...new Set(off.map(op => op.method))].sort(), ['DELETE', 'GET', 'PATCH', 'POST', 'PUT']);
   for (const op of contract.operations) {
     const administrative = /^(automations|usage|reviewFilters|reviewRules|streams)\./.test(op.operation_id) || /EnvironmentVariable|billingTransfer/i.test(op.operation_id);
@@ -276,8 +326,15 @@ test('a read goes to Capy with the agent\'s key and comes back as Capy answered'
   assert.deepEqual([list.result.content[0].text, list.result.structuredContent], ['[1,2]', undefined]);
   const query = new URLSearchParams(w.sent[1].search);
   assert.deepEqual([query.getAll('assignee'), query.get('status'), query.get('limit')], [['user_a', 'user_b'], 'open', '10'], 'ten at a time unless asked');
+  const order = { order: 'title', direction: 'desc' };
+  for (const cursor of ['2:17', 'n:17', 'v6162:17']) {
+    await w.tool('capy_issues_list', { ...order, cursor });
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(w.sent.at(-1).search)), { ...order, cursor, limit: '10' });
+  }
+  for (const invalid of [{ order: 'bogus' }, { direction: 'down' }, { cursor: 'vzz:17' }])
+    assert.equal(error(await w.tool('capy_issues_list', invalid)).code, 'invalid_arguments');
   assert.equal(error(await w.tool('capy_issues_list', { limit: 51 })).code, 'invalid_arguments');
-  assert.equal(w.sent.length, 2);
+  assert.equal(w.sent.length, 5);
 });
 
 test('an id that is not a plain id never becomes part of the address', async t => {
@@ -321,6 +378,62 @@ test('a message is labelled with the agent\'s name, queued unless steered, and m
   assert.equal(error(await tundra.tool('capy_thread_create', { projectId: 'project_1', message: 'no request id' })).code, 'invalid_arguments');
 });
 
+test('the Captain conversation retains asks, sender and edits while a new crew thread checks its parent first', async t => {
+  const w = await bridge(t), captainId = 'jam_captain', projectId = 'project_1';
+  const captain = { id: captainId, projectId, needsYou: true, ask: { key: 'q1', kind: 'conversation', text: 'Which branch?', causeKey: null } };
+  const page = { items: [{ id: EVENT, source: 'user', authorName: 'Build', sender: { id: 'jam_crew', relation: 'peer' },
+    text: 'Tests passed.', editOf: 'm'.repeat(13) }], cursor: null, beforeCursor: null };
+  w.answer = ({ method, path }) => Response.json(method === 'POST' ? { id: 'jam_new', projectId } : path.endsWith('/messages') ? page : captain);
+  const current = (await w.tool('capy_captain_get', { captainId })).result.structuredContent;
+  assert.deepEqual(current, captain);
+  assert.deepEqual((await w.tool('capy_messages_list', { threadId: current.id })).result.structuredContent, page);
+  await w.tool('capy_message_send', { threadId: current.id, text: 'Use main', clientKey: 'reply-1' });
+  const create = { requestId: 'start-1', projectId, captainId, message: 'Run tests' };
+  assert.equal((await w.tool('capy_thread_create', create)).result.structuredContent.id, 'jam_new');
+  assert.deepEqual(w.sent.map(({ method, path, body }) => [method, path, body]), [
+    ['GET', '/api/v1/captains/jam_captain', undefined], ['GET', '/api/v1/threads/jam_captain/messages', undefined],
+    ['POST', '/api/v1/threads/jam_captain/message', { text: '[Kiwi · assistant]\n\nUse main', clientKey: 'reply-1', delivery: 'queue' }],
+    ['GET', '/api/v1/captains/jam_captain', undefined], ['POST', '/api/v1/threads', { ...create, message: '[Kiwi · assistant]\n\nRun tests' }],
+  ]);
+  for (const invalid of [{ ...captain, id: 'jam_other' }, { ...captain, projectId: 'project_other' }, { projectId }]) {
+    w.answer = () => Response.json(invalid);
+    assert.ok(error(await w.tool('capy_thread_create', create)));
+  }
+  w.answer = () => new Response(null, { status: 404 });
+  assert.deepEqual(error(await w.tool('capy_thread_create', create)), { code: 'unverifiable_work_resource' });
+  assert.equal((await w.direct('capy_thread_create', { ...create, captainId: 3 })).structuredContent.error.code, 'invalid_arguments');
+  assert.deepEqual(w.sent.slice(5).map(r => r.method), ['GET', 'GET', 'GET', 'GET']);
+});
+
+test('an explicit thread target is exclusive, validated and never replaced on refusal', async t => {
+  const w = await bridge(t, 'kiwi', TARGETS), base = { projectId: 'project_1', message: 'Check' };
+  const linked = { deviceId: 'device_1', workspace: { kind: 'linked', root: '/work', roots: { docs: '/docs' } } };
+  const worktree = { deviceId: 'device_2', workspace: { kind: 'worktree', base: { app: 'main' }, repos: ['app'], startFromOrigin: true } };
+  const targets = [{}, { dock: 'pool_1' }, { device: linked }, { device: worktree }];
+  for (const [i, target] of targets.entries()) {
+    const args = { ...base, requestId: 'start-' + i, ...target };
+    assert.equal((await w.tool('capy_thread_create', args)).result.isError, undefined);
+    assert.deepEqual(w.sent.at(-1).body, { ...args, message: '[Kiwi · assistant]\n\nCheck' });
+  }
+  for (const extra of [{ dock: '../path' }, { dock: null }, { dock: 'dock_1', device: linked },
+    { device: { ...linked, workspace: { kind: 'linked' } } }, { device: { ...linked, workspace: { kind: 'linked', root: '  ' } } },
+    { device: { ...worktree, workspace: { kind: 'worktree', repos: [5] } } }, { device: { ...linked, token: 'private' } }]) {
+    const args = { ...base, requestId: 'invalid', ...extra };
+    assert.equal(error(await w.tool('capy_thread_create', args)).code, 'invalid_arguments');
+    assert.equal((await w.direct('capy_thread_create', args)).structuredContent.error.code, 'invalid_arguments');
+  }
+  const tag = 'capy/DockRefused', failure = { code: 'upstream_http_error', status: 409, tag };
+  for (const reason of ['offline', 'private reason']) {
+    w.answer = () => Response.json({ _tag: tag, reason, message: 'private' }, { status: 409 });
+    const denied = await w.tool('capy_thread_create', { ...base, requestId: 'denied-' + w.sent.length, dock: 'dock_1' });
+    assert.deepEqual(error(denied), reason === 'offline' ? { ...failure, reason } : failure);
+  }
+  assert.deepEqual(w.sent.slice(targets.length).map(r => r.body.dock), ['dock_1', 'dock_1']);
+  w.answer = () => Response.json({ _tag: 'capy/DeviceAccessDenied', status: 'private', deviceName: 'private', held: false }, { status: 403 });
+  const denied = await w.tool('capy_message_send_now', { threadId: 'jam_1', eventId: EVENT });
+  assert.deepEqual(error(denied), { code: 'upstream_http_error', status: 403, tag: 'capy/DeviceAccessDenied', held: false });
+});
+
 test('checking a message for an existing label takes linear time on long runs of spaces', async t => {
   const w = await bridge(t);
   const texts = ['[' + ' '.repeat(1_000_000), '[' + ' ·'.repeat(400_000), ' '.repeat(1_000_000) + '[', '[Kiwi · assistant]'.repeat(50_000) + 'end'];
@@ -338,7 +451,8 @@ test('checking a message for an existing label takes linear time on long runs of
 const GATED = [
   ['capy_message_send', { threadId: 'jam_1', text: 'hi', clientKey: 'k' }, [{ delivery: 'interrupt' }, { editOf: 'm'.repeat(26) }, { switchTo: 'm'.repeat(26) }, { model: { modelId: 'x' } }, { pullRequestAuthor: 'capy' }]],
   ['capy_thread_create', { requestId: 'r', projectId: 'project_1', message: 'go' }, [{ environmentVariables: [{ name: 'TOKEN', value: 'secret' }] }, { authorId: 'user_person' }, { visibility: 'private' },
-    { personal: true }, { device: { deviceId: 'device_1' } }, { machineSize: 'hyper' }, { model: { modelId: 'x' } }, { pullRequestAuthor: 'user' }]],
+    { personal: true }, { device: { deviceId: 'device_1', workspace: { kind: 'worktree' } } }, { dock: 'dock_1' },
+    { machineSize: 'hyper' }, { model: { modelId: 'x' } }, { pullRequestAuthor: 'user' }]],
   ['capy_issue_create', { projectId: 'project_1', title: 'An issue' }, [{ visibility: 'private' }, { createdAt: '2020-01-01T00:00:00Z' }, { updatedAt: '2020-01-01T00:00:00Z' }]],
   ['capy_issue_update', { code: 'ABC-1', title: 'Renamed' }, [{ visibility: 'org' }]],
   ['capy_threads_pin', { threadIds: ['jam_1'] }, [{ userId: 'user_person' }]],
@@ -361,7 +475,7 @@ test('fields the agent may not set are absent from each tool, refused through MC
     assert.equal((await w.direct(name, base)).isError, undefined, name + ' without them goes through');
   }
   assert.deepEqual(listed.find(tool => tool.name === 'capy_message_send').inputSchema.properties.delivery.enum, ['queue', 'steer']);
-  assert.deepEqual(Object.keys(listed.find(tool => tool.name === 'capy_thread_create').inputSchema.properties).sort(), ['message', 'projectId', 'requestId', 'title']);
+  assert.deepEqual(Object.keys(listed.find(tool => tool.name === 'capy_thread_create').inputSchema.properties).sort(), ['captainId', 'message', 'projectId', 'requestId', 'title']);
   assert.deepEqual(Object.keys(listed.find(tool => tool.name === 'capy_message_send').inputSchema.properties).sort(), ['clientKey', 'delivery', 'files', 'text', 'threadId']);
   assert.equal(w.sent.length, GATED.length, 'only the calls without a gated field reached Capy');
   assert.equal((await w.direct('capy_message_send', { threadId: 'jam_1', text: 'hi', clientKey: 'k' })).isError, undefined);
