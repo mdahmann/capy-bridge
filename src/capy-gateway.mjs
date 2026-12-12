@@ -15,12 +15,12 @@ const localResult = value => ({ content: [{ type: 'text', text: JSON.stringify(v
 function classify(value) {
   if (!value?.isError) return { outcome: 'applied', receipt: 'upstream_success' };
   const error = value.structuredContent?.error;
-  // Unknown errors are uncertain. Only an explicit non-ambiguous Capy refusal proves
-  // that this operation can release its fence without permitting an overlap.
+  // Unknown errors are uncertain. Only a well-formed HTTP refusal can use
+  // the dispatcher's uncertainty decision to release the fence.
   const beforeFetch = new Set(['tool_not_enabled', 'bridge_has_no_capy_key', 'field_not_permitted', 'invalid_arguments',
     'invalid_resource_id', 'assistant_identity_conflict', 'delivery_not_permitted']);
   const definite = error && !error.writeMayHaveSucceeded && (beforeFetch.has(error.code) || error.code === 'upstream_http_error'
-    && Number.isInteger(error.status) && error.status >= 400 && error.status < 500 && ![408, 425].includes(error.status));
+    && Number.isInteger(error.status) && error.status >= 400 && error.status < 500);
   return { outcome: definite ? 'not_applied' : 'uncertain', receipt: error?.code ?? 'unclassified_response' };
 }
 

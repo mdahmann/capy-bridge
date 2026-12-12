@@ -15,11 +15,20 @@ async function bridge(t, respond) {
   const lines = [];
   t.mock.method(console, 'log', line => lines.push(JSON.parse(line)));
   const env = environment(), { seen, capy } = fakeCapy(t, respond);
+  let session;
   const w = { env, capy, seen,
-    signIn: async () => { w.access = (await tokens(env, crypto.randomUUID().repeat(2))).body.access_token; },
+    signIn: async () => { session = await tokens(env, crypto.randomUUID().repeat(2)); w.access = session.body.access_token; w.grant = session.request; },
+    refresh: async () => {
+      const response = await call(env, '/token', { method: 'POST', body: new URLSearchParams({
+        grant_type: 'refresh_token', client_id: session.clientId, refresh_token: session.body.refresh_token,
+      }) });
+      assert.equal(response.status, 200);
+      session.body = await response.json();
+      w.access = session.body.access_token;
+    },
     wait: minutes => { now += minutes * MINUTE; },
     run: async (minutes = 1) => { for (let n = 0; n < minutes; n++) { now += MINUTE; await tick(env, now); } },
-    subscribe: (name = ISSUES) => rpc(env, w.access, 'events/subscribe', { name, arguments: { target: 'kiwi', scope: [SCOPE[name]] }, delivery: { mode: 'webhook', url: CALLBACK, secret: SECRET } }),
+    subscribe: (name = ISSUES, ttlMs, url = CALLBACK) => rpc(env, w.access, 'events/subscribe', { name, ttlMs, arguments: { target: 'kiwi', scope: [SCOPE[name]] }, delivery: { mode: 'webhook', url, secret: SECRET } }),
     health: async () => { const response = await call(env, '/health'), body = await response.json(); return [response.status, body.status, body.problems]; },
     signals: () => lines.filter(l => ['degraded', 'recovered'].includes(l.event)).map(l => [l.event, ...l.problems]),
     tool: async (name, args = {}) => (await rpc(env, w.access, 'tools/call', { name, arguments: args })).body.result.structuredContent,
@@ -69,6 +78,103 @@ test('a subscription that runs out unrenewed is reported once, until it is renew
   await rpc(w.env, w.access, 'events/unsubscribe', { id: again.id });
   await w.run();
   assert.deepEqual(await w.health(), OK, 'a task that unsubscribed from everything leaves nothing missing');
+});
+
+test('health clears a cleaned-up expectation only when its own grant unsubscribes', async t => {
+  const w = await bridge(t);
+  const { id } = (await w.subscribe(ISSUES, MINUTE)).body.result;
+  await w.run();
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'));
+  const other = (await tokens(w.env, 'q'.repeat(50))).body.access_token;
+  assert.equal((await rpc(w.env, other, 'events/unsubscribe', { id })).body.result.resultType, 'complete');
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'));
+  assert.equal((await rpc(w.env, w.access, 'events/unsubscribe', { id })).body.result.resultType, 'complete');
+  assert.deepEqual(await w.health(), OK);
+});
+
+test('unsubscribing a live event cannot hide another event’s lapse', async t => {
+  const w = await bridge(t);
+  await w.subscribe(ISSUES, MINUTE);
+  const { id } = (await w.subscribe(THREADS)).body.result;
+  await w.run();
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'));
+  await rpc(w.env, w.access, 'events/unsubscribe', { id });
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'));
+});
+
+test('another live subscription for the same event cannot hide a lapse', async t => {
+  const w = await bridge(t);
+  const url = CALLBACK + '/short';
+  await w.subscribe(ISSUES, MINUTE, url);
+  await w.subscribe(ISSUES);
+  await w.run();
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'));
+  await rpc(w.env, w.access, 'events/unsubscribe', {
+    name: ISSUES, arguments: { target: 'kiwi', scope: [SCOPE[ISSUES]] }, delivery: { mode: 'webhook', url },
+  });
+  assert.deepEqual(await w.health(), OK);
+});
+
+test('a new sign-in only supersedes the same task when the old grant is still live', async t => {
+  const w = await bridge(t);
+  await w.subscribe(ISSUES, MINUTE);
+  await w.run();
+  await w.signIn();
+  assert.ok((await w.subscribe(ISSUES, undefined, CALLBACK + '/other')).body.result.id);
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'));
+  assert.ok((await w.subscribe(ISSUES)).body.result.id);
+  assert.deepEqual(await w.health(), OK);
+});
+
+for (const kind of ['tokens removed', 'grant mapping removed']) {
+  test('only a verified replacement for the same event recovers a lapse with ' + kind, async t => {
+    let verify = true;
+    const w = await bridge(t, ({ json }) => verify ? Response.json({ challenge: json.challenge }) : new Response(null, { status: 403 }));
+    const old = w.grant;
+    await w.subscribe();
+    await w.run();
+    const table = kind === 'tokens removed' ? 'oauth_tokens' : 'oauth_grant_identities';
+    w.env.DB.raw.prepare(`DELETE FROM ${table} WHERE grant_id = ?`).run(old);
+    assert.deepEqual(await w.health(), degraded('subscription_lapsed'));
+    await w.signIn();
+    assert.ok((await w.subscribe(THREADS)).body.result.id);
+    assert.deepEqual(await w.health(), degraded('subscription_lapsed'), 'a different event cannot retire the lapse');
+    verify = false;
+    assert.equal((await w.subscribe(ISSUES, undefined, CALLBACK + '/replacement')).body.error.data.reason, 'challenge_failed');
+    assert.deepEqual(await w.health(), degraded('subscription_lapsed'), 'failed verification cannot retire the lapse');
+    verify = true;
+    assert.ok((await w.subscribe(ISSUES, undefined, CALLBACK + '/replacement')).body.result.id);
+    assert.deepEqual(await w.health(), OK);
+  });
+}
+
+test('callback verification without a stored subscription cannot retire a lapse', async t => {
+  let revoke;
+  const w = await bridge(t, ({ json }) => { revoke?.(); return Response.json({ challenge: json.challenge }); });
+  await w.subscribe(ISSUES, MINUTE);
+  await w.run();
+  await w.signIn();
+  revoke = () => w.env.DB.raw.prepare('DELETE FROM oauth_tokens WHERE grant_id = ?').run(w.grant);
+  assert.ok((await w.subscribe(ISSUES)).body.error);
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'));
+});
+
+test('upgrade preserves attributable renewals and bounds orphaned legacy warnings', async t => {
+  const w = await bridge(t);
+  const { id, refreshBefore } = (await w.subscribe(ISSUES, MINUTE)).body.result;
+  w.env.DB.raw.prepare("DELETE FROM state WHERE key != 'last_tick'").run();
+  const old = w.env.DB.raw.prepare('INSERT INTO state (key,value) VALUES (?,?)');
+  old.run('renew_by:' + ISSUES, String(Date.parse(refreshBefore)));
+  await w.run();
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'));
+  await w.run(61);
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'), 'the attributable lapse survives the upgrade grace period');
+  await w.refresh();
+  old.run('renew_by:' + THREADS, String(Date.now() - MINUTE));
+  await rpc(w.env, w.access, 'events/unsubscribe', { id });
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'), 'unattributable old state is not cleared by a different unsubscribe');
+  await w.run(61);
+  assert.deepEqual(await w.health(), OK, 'unattributable old state is not a permanent false alarm');
 });
 
 test('a schedule that has stopped is reported, and clears when it runs again', async t => {

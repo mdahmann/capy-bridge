@@ -24,7 +24,7 @@ So one outside check of each `/health` address, alerting on anything but 200, co
 
 | Problem | Meaning | Recovery |
 | --- | --- | --- |
-| `subscription_lapsed` | A host task subscribed to an event and its hourly renewal did not arrive. No wakes are sent for that event. | In the agent's ChatGPT, open the task and re-save it, or have the agent subscribe again. If the connector asks to sign in, approve the code at `/approve`. If the task was retired on purpose, have the agent unsubscribe, which clears this. |
+| `subscription_lapsed` | A host task's subscription is missing, expired or disconnected; other subscriptions for that event can still receive wakes. Unmatched records from older versions can warn for up to one hour past their recorded renewal time. | Re-save the task or have the agent subscribe again. If prompted to sign in, approve the code at `/approve`. If the task was retired on purpose, unsubscribe using its original connection if still active; otherwise a new subscription to the same event clears the dead connection's warning. |
 | `schedule_stopped` | The scheduled run has not happened for five minutes. | Check the Worker's cron trigger is `* * * * *` and set it again if missing. |
 | `capy_unauthorized`, `capy_forbidden` | Capy refuses the agent's key. | Create a new key in Capy as the agent (Settings, API), set it as the Worker secret `CAPY_API_KEY`. Scans resume within ten minutes. |
 | `capy_rate_limited`, `capy_unavailable`, `capy_unreachable` | No scan has succeeded for ten minutes because Capy limited, refused or did not answer the calls. | Usually Capy's side; wait. If it persists, read the Worker's log for the `scan` lines. |

@@ -108,9 +108,11 @@ export async function register(request, env, now = Date.now()) {
   if (!Array.isArray(uris) || !uris.length || uris.length > 5 || !clientProfile(uris, env)) return oauthError('invalid_redirect_uri');
   // Registration is open to anyone. Expiry, any necessary eviction, and admission happen in one
   // transaction so concurrent requests cannot overfill the cap or evict more clients than needed.
-  // A client holding a sign-in or token is never an eviction candidate.
+  // A client holding an unexpired sign-in or token is never an eviction candidate.
   const id = 'client_' + randomToken(18);
-  const [, , admitted] = await env.DB.batch([
+  const [, , , , admitted] = await env.DB.batch([
+    env.DB.prepare('DELETE FROM oauth_requests WHERE expires_at <= ?').bind(now),
+    env.DB.prepare('DELETE FROM oauth_tokens WHERE expires_at <= ?').bind(now),
     env.DB.prepare('DELETE FROM oauth_clients WHERE created_at <= ? AND ' + UNUSED).bind(now - UNUSED_CLIENT_MS),
     env.DB.prepare('DELETE FROM oauth_clients WHERE id = (SELECT id FROM oauth_clients WHERE ' + UNUSED +
       ' ORDER BY created_at, rowid LIMIT 1) AND (SELECT count(*) FROM oauth_clients) >= ?').bind(MAX_CLIENTS),

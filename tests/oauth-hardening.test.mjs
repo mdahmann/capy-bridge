@@ -50,6 +50,38 @@ test('registration does not evict clients holding tokens or pending authorizatio
   assert.deepEqual(env.DB.raw.prepare('SELECT * FROM oauth_clients ORDER BY id').all(), before);
 });
 
+test('registration recovers after ten approved connections expire without cron', async t => {
+  const env = environment();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  for (let i = 0; i < 10; i++) await tokens(env);
+  now += 31 * 24 * 60 * 60_000;
+  assert.equal(count(env, 'oauth_clients'), 10);
+  assert.equal(env.DB.raw.prepare('SELECT count(*) n FROM oauth_tokens WHERE expires_at > ?').get(now).n, 0);
+  assert.equal((await registerClient(env)).status, 201);
+});
+
+test('concurrent registrations reclaim expired request and token slots but preserve live holders', async t => {
+  const env = environment(), now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  for (let i = 0; i < 10; i++) {
+    const id = 'held-' + i, expires = i < 2 ? now : now + 60_000;
+    clientFixture(env, id, now - 60_000);
+    if (i % 2 === 0) requestFixture(env, 'request-' + i, id, { approved: 1, expires });
+    else {
+      env.DB.raw.prepare(`INSERT INTO oauth_tokens
+        (hash,kind,client_id,grant_id,created_at,expires_at) VALUES (?, 'refresh', ?, ?, ?, ?)`)
+        .run('hash-' + i, id, 'grant-' + i, now - 60_000, expires);
+      env.DB.raw.prepare("INSERT INTO oauth_grant_identities (grant_id,identity_id,approved_at) VALUES (?,'legacy',?)").run('grant-' + i, now);
+    }
+  }
+  const replies = await Promise.all(Array.from({ length: 12 }, () => registerClient(env)));
+  assert.deepEqual(replies.map(reply => reply.status), Array(12).fill(201));
+  assert.equal(count(env, 'oauth_clients'), 10);
+  assert.deepEqual(env.DB.raw.prepare("SELECT id FROM oauth_clients WHERE id LIKE 'held-%' ORDER BY id").all().map(row => row.id),
+    Array.from({ length: 8 }, (_, i) => 'held-' + (i + 2)));
+});
+
 test('registration eviction and admission roll back together if the insert fails', async () => {
   const env = environment(), now = Date.now();
   for (let i = 0; i < 10; i++) clientFixture(env, 'unused-' + i, now - i);
@@ -187,6 +219,18 @@ test('an expired live refresh credential is refused without revoking an unexpire
   const env = environment(), first = await tokens(env);
   env.DB.raw.prepare("UPDATE oauth_tokens SET expires_at = ? WHERE kind = 'refresh'").run(Date.now() - 1);
   assert.equal((await refresh(env, first.clientId, first.body.refresh_token)).status, 400);
+  assert.equal((await rpc(env, first.body.access_token, 'tools/list')).status, 200);
+  assert.equal(count(env, 'oauth_spent_refresh'), 0);
+});
+
+test('registration purges an expired unspent refresh credential without changing its refusal', async () => {
+  const env = environment(), first = await tokens(env);
+  env.DB.raw.prepare("UPDATE oauth_tokens SET expires_at = ? WHERE kind = 'refresh'").run(Date.now() - 1);
+  assert.equal((await registerClient(env)).status, 201);
+  assert.equal(count(env, 'oauth_tokens'), 1, 'registration removed the expired row');
+  const response = await refresh(env, first.clientId, first.body.refresh_token);
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'invalid_grant' });
   assert.equal((await rpc(env, first.body.access_token, 'tools/list')).status, 200);
   assert.equal(count(env, 'oauth_spent_refresh'), 0);
 });

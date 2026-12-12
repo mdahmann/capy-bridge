@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { identityEnvironment, connection, fakeIdentityCapy, HARBOR, LAGOON, HOME } from './identity-fixtures.mjs';
+import { guardedCapyTools } from '../src/capy-gateway.mjs';
+import { failure } from '../src/capytools.mjs';
 
 test('one MCP URL selects an immutable principal and Kiwi cannot read Home by indirect thread ID', async t => {
   const env = identityEnvironment(false), f = fakeIdentityCapy(t);
@@ -113,6 +115,53 @@ test('held device messages retain an uncertain ownership receipt without retryin
   assert.equal(answer.bridge_ownership.state, 'uncertain');
   assert.equal((await crew.tool('capy_message_send', args)).structuredContent.error.code, 'ownership_operation_pending');
   assert.equal(f.calls.filter(c => c.method === 'POST').length, 1);
+});
+
+test('HTTP write receipts and ownership settle with the same uncertainty policy', async t => {
+  const cases = [
+    ...[302, 408, 425, 503].map(status => [String(status), status, () => Response.json({ message: 'private' }, { status }), true]),
+    ['403 invalid JSON', 403, () => new Response('private', { status: 403 }), true],
+    ['403 oversized body', 403, () => new Response('private', { status: 403, headers: { 'Content-Length': '100000' } }), true],
+    ['403 failed stream', 403, () => new Response(new ReadableStream({ start: c => c.error(new Error('private')) }), { status: 403 }), true],
+    ...[undefined, 'false', false].map(held => ['403 device held=' + held, 403,
+      () => Response.json({ _tag: 'capy/DeviceAccessDenied', held, message: 'private' }, { status: 403 }), held !== false,
+      { tag: 'capy/DeviceAccessDenied', ...(held === false ? { held } : {}) }]),
+    ...[400, 401, 403, 404, 409, 422, 429].map(status => [String(status), status, () => Response.json({ message: 'private' }, { status }), false]),
+  ];
+  for (const [label, status, response, uncertain, details] of cases) await t.test(label, async t => {
+    const env = identityEnvironment(), f = fakeIdentityCapy(t), crew = await connection(env, 'tundra_crew');
+    const { worker_id, worker_token } = await crew.worker('Build'), threadId = 'thread_harbor';
+    f.threads.set(threadId, { projectId: HARBOR, messages: [] });
+    await crew.tool('bridge_owner_claim', { worker_id, worker_token, resource_kind: 'thread', resource_id: threadId });
+    const args = { threadId, text: 'Continue', clientKey: 'send-1', bridge_owner: { worker_id, worker_token, epoch: 1, request_id: 'send-1' } };
+    f.intercept(c => c.method === 'POST' ? response() : null);
+    const answer = (await crew.tool('capy_message_send', args)).structuredContent;
+    assert.deepEqual({ error: answer.error, state: answer.bridge_ownership.state }, {
+      error: { code: 'upstream_http_error', status, ...details, ...(uncertain ? { writeMayHaveSucceeded: true } : {}) },
+      state: uncertain ? 'uncertain' : 'not_applied',
+    });
+    await crew.tool('capy_message_send', args);
+    assert.equal(f.calls.filter(c => c.method === 'POST').length, 1);
+    f.intercept(() => response());
+    assert.deepEqual((await crew.tool('capy_thread_get', { threadId })).structuredContent.error, { code: 'upstream_http_error', status, ...details });
+  });
+});
+
+test('the ownership gateway cannot release a fence on a missing or non-4xx HTTP status', async t => {
+  const env = identityEnvironment(), f = fakeIdentityCapy(t), crew = await connection(env, 'tundra_crew');
+  const { worker_id, worker_token } = await crew.worker('Build');
+  for (const [i, extra] of [{}, { status: 503 }].entries()) {
+    const threadId = 'thread_' + i, request_id = 'send-' + i;
+    f.threads.set(threadId, { projectId: HARBOR, messages: [] });
+    await crew.tool('bridge_owner_claim', { worker_id, worker_token, resource_kind: 'thread', resource_id: threadId });
+    const [tool] = guardedCapyTools(crew.resolved, [{
+      name: 'capy_message_send', inputSchema: { type: 'object' }, annotations: { readOnlyHint: false }, description: '',
+      run: () => failure('upstream_http_error', extra),
+    }]);
+    const answer = await tool.run(crew.resolved, { threadId, text: 'Continue', clientKey: request_id,
+      bridge_owner: { worker_id, worker_token, epoch: 1, request_id } }, crew.grant);
+    assert.equal(answer.structuredContent.bridge_ownership.state, 'uncertain');
+  }
 });
 
 test('ordinary create tool binds its owner before returning and duplicate requests create nothing new', async t => {

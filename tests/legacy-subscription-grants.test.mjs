@@ -4,7 +4,7 @@ import { environment } from './d1.mjs';
 import { CALLBACK, SECRET, fakeChatGPT, rpc, tokens, expectedSignature } from './helpers.mjs';
 import { canonical, open, seal, sha256hex } from '../src/crypto.mjs';
 import { deliver, queue } from '../src/deliveries.mjs';
-import { tick } from '../src/events.mjs';
+import { health, tick } from '../src/events.mjs';
 
 const NAME = 'capy.issue.activity', ARGS = { target: 'kiwi', scope: ['capy:accessible-projects'] };
 const ROTATED = 'whsec_' + Buffer.alloc(32, 9).toString('base64');
@@ -48,6 +48,8 @@ async function legacyRow(w, secret = SECRET) {
     const encrypted = await seal(secret, w.env.SUBSCRIPTION_ENCRYPTION_KEY, id);
     w.env.DB.raw.prepare('UPDATE subscriptions SET id=?,secret=? WHERE id=?').run(id, encrypted, made.id);
   }
+  w.env.DB.raw.prepare('DELETE FROM state WHERE key=?').run('renew_sub:' + w.a.grant + ':' + made.id);
+  w.env.DB.raw.prepare('INSERT OR REPLACE INTO state(key,value) VALUES(?,?)').run('renew_by:' + NAME, String(row(w.env, id).expires_at));
   return id;
 }
 
@@ -115,6 +117,7 @@ test('another grant cannot cancel orphaned old receipts by supplying their known
   await enqueue(w.env, id);
   w.env.DB.raw.prepare('DELETE FROM subscriptions WHERE id=?').run(id);
   const before = w.env.DB.raw.prepare('SELECT * FROM state WHERE key=?').get('renew_by:' + NAME);
+  assert.ok(before);
   await rpc(w.env, w.b.access, 'events/unsubscribe', { id });
   assert.deepEqual(pending(w.env), { sub: id, state: 'pending', attempts: 0 });
   assert.deepEqual(w.env.DB.raw.prepare('SELECT * FROM state WHERE key=?').get('renew_by:' + NAME), before);
@@ -139,6 +142,19 @@ test('a deleted pre-upgrade ID is not reconstructed even by a caller with matchi
   assert.notEqual(made.id, id, 'without the old ownership row no caller may adopt that grant-free ID');
   await deliver(w.env, () => Date.now());
   assert.equal(posts(w.seen).length, 0);
+  assert.deepEqual(pending(w.env), { sub: id, state: 'pending', attempts: 0 });
+});
+
+test('a verified same-task reconnect can recover a pre-upgrade lapse without inheriting its receipt', async t => {
+  const w = await fixture(t), id = await legacyRow(w), now = Date.now();
+  await enqueue(w.env, id);
+  w.env.DB.raw.prepare('UPDATE subscriptions SET expires_at=? WHERE id=?').run(now, id);
+  w.env.DB.raw.prepare('UPDATE state SET value=? WHERE key=?').run(String(now), 'renew_by:' + NAME);
+  await tick(w.env, now);
+  assert.deepEqual((await health(w.env, now)).problems, ['subscription_lapsed']);
+  const replacement = await w.subscribe(w.b);
+  assert.notEqual(replacement.id, id);
+  assert.deepEqual(await health(w.env, now), { status: 'ok', problems: [] });
   assert.deepEqual(pending(w.env), { sub: id, state: 'pending', attempts: 0 });
 });
 

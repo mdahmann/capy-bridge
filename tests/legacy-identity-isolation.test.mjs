@@ -144,7 +144,22 @@ test('each identity has its own subscription admission cap and expected-renewal 
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 8);
   assert.deepEqual(w.root.DB.raw.prepare('SELECT identity_id,COUNT(*) n FROM subscriptions GROUP BY identity_id ORDER BY identity_id').all().map(r => ({ ...r })),
     [{ identity_id: 'kiwi', n: 4 }, { identity_id: 'legacy', n: 4 }]);
-  assert.equal(w.root.DB.raw.prepare("SELECT COUNT(*) n FROM state WHERE key='renew_by:capy.issue.activity'").get().n, 2);
+  assert.deepEqual(w.root.DB.raw.prepare(`SELECT s.identity_id, COUNT(*) n FROM subscriptions s
+    JOIN state ON state.identity_id = s.identity_id AND state.key = 'renew_sub:' || s.grant_id || ':' || s.id
+    GROUP BY s.identity_id ORDER BY s.identity_id`).all().map(r => ({ ...r })),
+  [{ identity_id: 'kiwi', n: 4 }, { identity_id: 'legacy', n: 4 }]);
+  assert.equal(w.root.DB.raw.prepare(`SELECT count(*) n FROM state JOIN subscriptions s
+    ON state.identity_id != s.identity_id AND state.key = 'renew_sub:' || s.grant_id || ':' || s.id`).get().n, 0);
+});
+
+test('a different identity cannot retire another identity’s dead grant expectation', async t => {
+  const w = await fixture(t);
+  const { id } = await w.subscribe('kiwi');
+  w.root.DB.raw.prepare('DELETE FROM oauth_tokens WHERE grant_id = ?').run('grant_kiwi');
+  await tick(w.kiwi, w.now);
+  await unsubscribe(w.kiwi_crew, 'grant_kiwi_crew', { id });
+  await w.subscribe('kiwi_crew');
+  assert.deepEqual((await health(w.kiwi, w.now)).problems, ['subscription_lapsed']);
 });
 
 test('unsubscribing and scanning one identity cannot cancel or deliver another identity\'s work', async t => {

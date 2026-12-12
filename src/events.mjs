@@ -8,7 +8,11 @@ import { identityEnabled, identityId } from './identities.mjs';
 
 const LIFETIME_MS = 60 * 60_000, RETAIN_MS = 7 * 24 * 60 * 60_000, LEASE_MS = 3 * 60_000, SCAN_MS = 40_000, SUBSCRIPTIONS = 4;
 const MAX_CHALLENGE_BYTES = 4096;
-const MINUTE = 60_000, STALE_MS = 5 * MINUTE, FAILING_MS = 10 * MINUTE, EXPECTED = 'renew_by:';
+const MINUTE = 60_000, STALE_MS = 5 * MINUTE, FAILING_MS = 10 * MINUTE;
+const EXPECTED = 'renew_sub:', LEGACY_EXPECTED = 'renew_by:';
+const expectedKey = (grant, id) => EXPECTED + grant + ':' + id;
+const expectedKeySql = "? || sub.grant_id || ':' || sub.id";
+const expectedValue = (name, task) => name + ':' + task;
 // Each event is subscribed to with the one scope it covers.
 const SCOPES = { [ISSUE_EVENT]: ISSUE_SCOPE, [THREAD_EVENT]: THREAD_SCOPE };
 
@@ -48,14 +52,36 @@ const subscriptionId = async (url, name, args, identity, grant) => 'sub_' + (awa
 // This also preserves the authenticated-data ID used by that row's encrypted callback secret.
 const legacySubscriptionId = async (url, name, args, identity) => 'sub_' + (await sha256hex(canonical({ url, name, arguments: args,
   ...(identity === 'legacy' ? {} : { identity }) }))).slice(0, 40);
-async function renewalId(env, grant, identity, url, name, args) {
-  const legacy = await legacySubscriptionId(url, name, args, identity);
+async function renewalId(env, grant, identity, url, name, args, legacy) {
   const owned = await env.DB.prepare('SELECT id FROM subscriptions WHERE id = ? AND grant_id = ? AND identity_id = ? AND name = ? AND args = ? AND callback = ?')
     .bind(legacy, grant, identity, name, canonical(args), url).first();
   return owned ? legacy : subscriptionId(url, name, args, identity, grant);
 }
-const GRANT = `EXISTS (SELECT 1 FROM oauth_grant_identities gi JOIN oauth_tokens t ON t.grant_id = gi.grant_id
-  WHERE gi.grant_id = ? AND gi.identity_id = ? AND t.expires_at > ?)`;
+const liveGrant = (grant, identity) => `EXISTS (SELECT 1 FROM oauth_grant_identities gi JOIN oauth_tokens t ON t.grant_id = gi.grant_id
+  WHERE gi.grant_id = ${grant} AND gi.identity_id = ${identity} AND t.expires_at > ?)`;
+const GRANT = liveGrant('?', '?'), LIVE_SUB = liveGrant('sub.grant_id', 'sub.identity_id');
+const EXPECTED_GRANT = `substr(s.key, ${EXPECTED.length + 1}, instr(substr(s.key, ${EXPECTED.length + 1}), ':') - 1)`;
+
+async function rememberSubscriptions(env, identity) {
+  const { results } = await env.DB.prepare(`SELECT id, grant_id, name, args, callback FROM subscriptions sub WHERE sub.identity_id = ?
+    AND NOT EXISTS (SELECT 1 FROM state s WHERE s.identity_id = sub.identity_id AND s.key = ${expectedKeySql})`).bind(identity, EXPECTED).all();
+  return [...await Promise.all(results.map(async sub => {
+    let args, task = '';
+    try { args = JSON.parse(sub.args); } catch { /* malformed rows cannot establish a task match */ }
+    if (args) {
+      const legacy = await legacySubscriptionId(sub.callback, sub.name, args, identity);
+      if (sub.id === legacy || sub.id === await subscriptionId(sub.callback, sub.name, args, identity, sub.grant_id)) task = legacy;
+    }
+    return env.DB.prepare(`INSERT OR IGNORE INTO state (identity_id, key, value) SELECT identity_id, ?, ? FROM subscriptions
+      WHERE identity_id = ? AND id = ? AND grant_id = ? AND name = ? AND args = ? AND callback = ?`)
+      .bind(expectedKey(sub.grant_id, sub.id), expectedValue(sub.name, task), identity, sub.id, sub.grant_id, sub.name, sub.args, sub.callback);
+  })),
+    env.DB.prepare(`DELETE FROM state WHERE identity_id = ? AND key GLOB ? AND EXISTS (SELECT 1 FROM subscriptions sub
+      JOIN state s ON s.identity_id = sub.identity_id AND s.key = ${expectedKeySql}
+      WHERE sub.identity_id = state.identity_id AND state.key = ? || sub.name AND CAST(state.value AS REAL) = sub.expires_at)`)
+      .bind(identity, LEGACY_EXPECTED + '*', EXPECTED, LEGACY_EXPECTED),
+  ];
+}
 
 // ChatGPT must echo a random challenge signed with the secret it gave us before anything is stored.
 async function verify(url, secret, subscription, now) {
@@ -82,8 +108,10 @@ export async function subscribe(env, grant, params, now = Date.now()) {
   if (!(await env.DB.prepare('SELECT ' + GRANT + ' AS live').bind(grant, identity, now).first())?.live) throw new Refused('unknown_target');
   // Inspect an owned pre-upgrade row before ordinary expiry cleanup can remove it. The final
   // UPSERT still checks the exact grant; verification cannot authorize a cross-grant takeover.
-  const id = await renewalId(env, grant, identity, url, params.name, args);
-  await env.DB.prepare('DELETE FROM subscriptions WHERE identity_id = ? AND expires_at <= ?').bind(identity, now).run();
+  const legacy = await legacySubscriptionId(url, params.name, args, identity);
+  const id = await renewalId(env, grant, identity, url, params.name, args, legacy);
+  await env.DB.batch([...await rememberSubscriptions(env, identity),
+    env.DB.prepare('DELETE FROM subscriptions WHERE identity_id = ? AND expires_at <= ?').bind(identity, now)]);
   const room = '(SELECT count(*) FROM subscriptions WHERE identity_id = ? AND id != ?) < ?';
   if (!(await env.DB.prepare('SELECT ' + room + ' AS room').bind(identity, id, SUBSCRIPTIONS).first()).room) throw new Refused('admission_cap_reached', -32015);
   await verify(url, delivery.secret, id, now);
@@ -97,18 +125,28 @@ export async function subscribe(env, grant, params, now = Date.now()) {
   // the loser must retry rather than resurrect a second callback or move pending receipts.
   const other = 'EXISTS (SELECT 1 FROM subscriptions WHERE identity_id = ? AND grant_id = ? AND name = ? AND args = ? AND callback = ? AND id != ?)';
   const tuple = [identity, grant, params.name, canonical(args), url, id];
-  const stored = await env.DB.prepare('INSERT INTO subscriptions (id, identity_id, grant_id, name, args, callback, secret, created_at, expires_at) ' +
-    'SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ' + room + ' AND ' + GRANT + ' AND ? > ? AND NOT ' + other +
-    ' ON CONFLICT(id) DO UPDATE SET secret = excluded.secret, expires_at = excluded.expires_at WHERE subscriptions.identity_id = excluded.identity_id AND subscriptions.grant_id = excluded.grant_id' +
-    ' AND subscriptions.name = excluded.name AND subscriptions.args = excluded.args AND subscriptions.callback = excluded.callback')
-    .bind(id, identity, grant, params.name, canonical(args), url, encrypted, now, expires, identity, id, SUBSCRIPTIONS, grant, identity, at, expires, at, ...tuple).run();
+  // The grant-free ID identifies the same task for health recovery, never for delivery or authorization.
+  const key = expectedKey(grant, id), expectation = expectedValue(params.name, legacy);
+  const [, stored] = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM subscriptions AS sub WHERE sub.identity_id = ? AND sub.name = ? AND NOT ${LIVE_SUB}
+      AND EXISTS (SELECT 1 FROM state s WHERE s.identity_id = sub.identity_id AND s.key = ${expectedKeySql})`)
+      .bind(identity, params.name, at, EXPECTED),
+    env.DB.prepare('INSERT INTO subscriptions (id, identity_id, grant_id, name, args, callback, secret, created_at, expires_at) ' +
+      'SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ' + room + ' AND ' + GRANT + ' AND ? > ? AND NOT ' + other +
+      ' ON CONFLICT(id) DO UPDATE SET secret = excluded.secret, expires_at = excluded.expires_at WHERE subscriptions.identity_id = excluded.identity_id AND subscriptions.grant_id = excluded.grant_id' +
+      ' AND subscriptions.name = excluded.name AND subscriptions.args = excluded.args AND subscriptions.callback = excluded.callback')
+      .bind(id, identity, grant, params.name, canonical(args), url, encrypted, now, expires, identity, id, SUBSCRIPTIONS, grant, identity, at, expires, at, ...tuple),
+    env.DB.prepare('INSERT INTO state (identity_id, key, value) SELECT ?, ?, ? WHERE changes() = 1 ON CONFLICT(identity_id, key) DO UPDATE SET value = excluded.value')
+      .bind(identity, key, expectation),
+    env.DB.prepare(`DELETE FROM state AS s WHERE changes() = 1 AND s.identity_id = ? AND s.key GLOB ?
+      AND ((s.value = ? AND NOT EXISTS (SELECT 1 FROM subscriptions sub WHERE sub.identity_id = s.identity_id AND s.key = ${expectedKeySql}))
+        OR (s.value GLOB ? AND NOT ${liveGrant(EXPECTED_GRANT, 's.identity_id')}))`)
+      .bind(identity, EXPECTED + '*', expectation, EXPECTED, expectedValue(params.name, '*'), at),
+  ]);
   if (!stored.meta.changes) {
     const conflict = await env.DB.prepare('SELECT ' + other + ' AS found').bind(...tuple).first();
     throw new Refused(conflict?.found ? 'subscription_conflict' : 'admission_cap_reached', -32015);
   }
-  // Remembered until the task unsubscribes, so a subscription that runs out unrenewed is known to be missing.
-  await env.DB.prepare('INSERT INTO state (identity_id, key, value) VALUES (?, ?, ?) ON CONFLICT(identity_id, key) DO UPDATE SET value = excluded.value')
-    .bind(identity, EXPECTED + params.name, String(expires)).run();
   return { id, refreshBefore: new Date(expires).toISOString(), cursor: null, truncated: false };
 }
 
@@ -125,14 +163,15 @@ export async function unsubscribe(env, grant, params) {
   }
   // Cancel while the owned subscription row still supplies authority. An absent row is not
   // permission to cancel orphaned receipts belonging to somebody else's expired connection.
-  await env.DB.batch(ids.flatMap(id => [
+  const now = Date.now();
+  await env.DB.batch([...await rememberSubscriptions(env, identity), ...ids.flatMap(id => [
     env.DB.prepare("UPDATE deliveries SET state = 'cancelled', updated_at = ? WHERE sub = ? AND identity_id = ? AND state IN ('pending','sending') AND EXISTS (SELECT 1 FROM subscriptions WHERE id = ? AND grant_id = ? AND identity_id = ? AND " + GRANT + ')')
-      .bind(Date.now(), id, identity, id, grant, identity, grant, identity, Date.now()),
+      .bind(now, id, identity, id, grant, identity, grant, identity, now),
     env.DB.prepare('DELETE FROM subscriptions WHERE id = ? AND grant_id = ? AND identity_id = ? AND ' + GRANT)
-      .bind(id, grant, identity, grant, identity, Date.now()),
-    env.DB.prepare('DELETE FROM state WHERE changes() = 1 AND identity_id = ? AND key LIKE ? AND substr(key, ?) NOT IN (SELECT name FROM subscriptions WHERE identity_id = ?)')
-      .bind(identity, EXPECTED + '%', EXPECTED.length + 1, identity),
-  ]));
+      .bind(id, grant, identity, grant, identity, now),
+    env.DB.prepare('DELETE FROM state WHERE identity_id = ? AND key = ? AND ' + GRANT)
+      .bind(identity, expectedKey(grant, id), grant, identity, now),
+  ])]);
   return {};
 }
 
@@ -150,11 +189,17 @@ export async function health(env, now = Date.now()) {
   if (!identityEnabled(env)) return { status: 'degraded', problems: ['identity_disabled'] };
   const identity = identityId(env), deliveryProject = projectScope(env, "json_extract(body, '$.data.projectId')"), watchProject = projectScope(env, 'project');
   const all = async (sql, ...values) => (await env.DB.prepare(sql).bind(...values).all()).results;
-  const live = await all('SELECT name, min(created_at) AS since FROM subscriptions WHERE identity_id = ? AND expires_at > ? GROUP BY name', identity, now);
-  const state = Object.fromEntries((await all("SELECT key, value FROM state WHERE identity_id = ? AND (key IN ('last_tick', 'last_scan', 'last_ok_scan') OR key LIKE ?)", identity, EXPECTED + '%')).map(row => [row.key, row.value]));
-  const expected = Object.keys(state).filter(key => key.startsWith(EXPECTED)).map(key => key.slice(EXPECTED.length)), problems = [];
-  if (expected.some(name => !live.some(sub => sub.name === name))) problems.push('subscription_lapsed');
-  if ((live.length || expected.length) && !(Date.parse(state.last_tick) > now - STALE_MS)) problems.push('schedule_stopped');
+  const live = await all('SELECT name, min(created_at) AS since FROM subscriptions sub WHERE identity_id = ? AND expires_at > ? AND ' + LIVE_SUB + ' GROUP BY name', identity, now, now);
+  const state = Object.fromEntries((await all("SELECT key, value FROM state WHERE identity_id = ? AND key IN ('last_tick', 'last_scan', 'last_ok_scan')", identity)).map(row => [row.key, row.value]));
+  const missing = await all(`SELECT 1 FROM state s WHERE s.identity_id = ? AND
+    ((s.key GLOB ? AND NOT EXISTS (SELECT 1 FROM subscriptions sub WHERE sub.identity_id = s.identity_id
+      AND s.key = ${expectedKeySql} AND sub.expires_at > ? AND ${LIVE_SUB}))
+    OR (s.key GLOB ? AND CAST(s.value AS REAL) > ? AND NOT EXISTS (SELECT 1 FROM subscriptions sub WHERE sub.identity_id = s.identity_id
+      AND s.key = ? || sub.name AND CAST(s.value AS REAL) = sub.expires_at AND sub.expires_at > ? AND ${LIVE_SUB}))) LIMIT 1`,
+  identity, EXPECTED + '*', EXPECTED, now, now, LEGACY_EXPECTED + '*', now - LIFETIME_MS, LEGACY_EXPECTED, now, now);
+  const problems = [];
+  if (missing.length) problems.push('subscription_lapsed');
+  if ((live.length || missing.length) && !(Date.parse(state.last_tick) > now - STALE_MS)) problems.push('schedule_stopped');
   else if (live.length && Math.max(Number(state.last_ok_scan ?? 0), ...live.map(sub => sub.since)) <= now - FAILING_MS) {
     const result = JSON.parse(state.last_scan ?? 'null')?.result;
     problems.push(result && result !== 'ok' ? result : 'scan_stale');
@@ -236,9 +281,8 @@ export async function tick(env, now = Date.now()) {
   const identity = identityId(env);
   const started = Date.now(), clock = () => now + Date.now() - started;
   await env.DB.batch([
-    env.DB.prepare(`DELETE FROM subscriptions WHERE identity_id = ? AND (expires_at <= ?
-      OR NOT EXISTS (SELECT 1 FROM oauth_grant_identities gi WHERE gi.grant_id = subscriptions.grant_id AND gi.identity_id = subscriptions.identity_id)
-      OR NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id = subscriptions.grant_id AND t.expires_at > ?))`).bind(identity, now, now),
+    ...await rememberSubscriptions(env, identity),
+    env.DB.prepare(`DELETE FROM subscriptions AS sub WHERE sub.identity_id = ? AND (sub.expires_at <= ? OR NOT ${LIVE_SUB})`).bind(identity, now, now),
     env.DB.prepare('DELETE FROM oauth_requests WHERE expires_at <= ?').bind(now),
     env.DB.prepare('DELETE FROM oauth_tokens WHERE expires_at <= ?').bind(now),
     env.DB.prepare('DELETE FROM oauth_spent_refresh WHERE expires_at <= ?').bind(now),

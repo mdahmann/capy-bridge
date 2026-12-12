@@ -249,10 +249,12 @@ function labelled(text, name) {
 
 // Pass through only fixed error fields, never Capy's messages.
 async function refusal(response, write) {
-  let tag, details, retry = Number(response.headers.get('Retry-After'));
+  let tag, details, readable = false, retry = Number(response.headers.get('Retry-After'));
   try {
-    const body = JSON.parse(await boundedText(response, MAX_ERROR_BYTES));
-    if (ERROR_TAGS.has(body._tag)) tag = body._tag;
+    const text = await boundedText(response, MAX_ERROR_BYTES);
+    const body = text === null ? undefined : JSON.parse(text);
+    readable = text !== null;
+    if (ERROR_TAGS.has(body?._tag)) tag = body._tag;
     if (response.status === 409 && tag === 'capy/CrewRefused' && CREW_REASONS.has(body.reason)) {
       details = { reason: body.reason, ...(typeof body.confirmable === 'boolean' ? { confirmable: body.confirmable } : {}) };
     }
@@ -262,10 +264,12 @@ async function refusal(response, write) {
       if (['requested', 'denied', 'revoked', 'none'].includes(body.status)) details.deviceAccessStatus = body.status;
       if (typeof body.held === 'boolean') details.held = body.held;
     }
-    if (Number.isInteger(body.retryAfterSeconds)) retry = Math.max(retry || 0, body.retryAfterSeconds);
+    if (Number.isInteger(body?.retryAfterSeconds)) retry = Math.max(retry || 0, body.retryAfterSeconds);
   } catch { /* an unreadable error body leaves only the status */ }
-  const uncertain = write && (details?.held === true || response.status >= 500 || (response.status >= 300 && response.status < 400));
-  return failure('upstream_http_error', { status: response.status, ...(tag ? { tag } : {}), ...details, ...(retry > 0 && retry <= 604800 ? { retryAfterSeconds: retry } : {}),
+  const status = response.status;
+  const uncertain = write && (status < 400 || status >= 500 || status === 408 || status === 425
+    || (status === 403 && (!readable || (tag === 'capy/DeviceAccessDenied' && details?.held !== false))));
+  return failure('upstream_http_error', { status, ...(tag ? { tag } : {}), ...details, ...(retry > 0 && retry <= 604800 ? { retryAfterSeconds: retry } : {}),
     ...(uncertain ? { writeMayHaveSucceeded: true } : {}) });
 }
 
