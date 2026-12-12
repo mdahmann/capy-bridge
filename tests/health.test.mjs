@@ -159,6 +159,55 @@ test('callback verification without a stored subscription cannot retire a lapse'
   assert.deepEqual(await w.health(), degraded('subscription_lapsed'));
 });
 
+test('dead subscriptions do not fill the cap before replacement verification', async t => {
+  const w = await bridge(t);
+  const old = w.grant;
+  await w.run();
+  for (const [i, name] of [ISSUES, THREADS, ISSUES, THREADS].entries()) {
+    assert.ok((await w.subscribe(name, undefined, CALLBACK + '/' + i)).body.result.id);
+  }
+  w.env.DB.raw.prepare('DELETE FROM oauth_tokens WHERE grant_id = ?').run(old);
+  await w.signIn();
+  const before = w.seen.length;
+  const replacement = await w.subscribe(ISSUES, undefined, CALLBACK + '/0');
+  assert.equal(replacement.body.error?.data.reason, undefined);
+  assert.ok(replacement.body.result.id);
+  assert.equal(w.seen.length, before + 1);
+  assert.equal(w.env.DB.raw.prepare('SELECT count(*) n FROM subscriptions').get().n, 1);
+  assert.deepEqual(await w.health(), degraded('subscription_lapsed'), 'the unrelated event is still missing');
+});
+
+test('a same-task replacement recovers when the old subscription expires during verification', async t => {
+  let advance;
+  const w = await bridge(t, ({ json }) => { advance?.(); return Response.json({ challenge: json.challenge }); });
+  await w.run();
+  const old = (await w.subscribe(ISSUES, MINUTE)).body.result.id;
+  await w.signIn();
+  advance = () => w.wait(1);
+  const replacement = (await w.subscribe()).body.result.id;
+  assert.notEqual(replacement, old);
+  await w.run();
+  assert.deepEqual(await w.health(), OK, 'no second subscription is needed after cron resumes');
+});
+
+for (const sibling of [false, true]) {
+  test('upgrade reports a retained expired subscription before and after cron resumes' + (sibling ? ' with a live sibling' : ''), async t => {
+    const w = await bridge(t);
+    await w.run();
+    const early = (await w.subscribe(ISSUES, MINUTE, CALLBACK + '/early')).body.result;
+    const last = sibling ? (await w.subscribe(ISSUES)).body.result : early;
+    w.env.DB.raw.prepare("DELETE FROM state WHERE key GLOB 'renew_sub:*'").run();
+    w.env.DB.raw.prepare('INSERT INTO state (key,value) VALUES (?,?)').run('renew_by:' + ISSUES, String(Date.parse(last.refreshBefore)));
+    w.wait(sibling ? 2 : 63);
+    const readState = () => w.env.DB.raw.prepare('SELECT * FROM state ORDER BY key').all();
+    const before = readState();
+    assert.deepEqual(await w.health(), sibling ? degraded('subscription_lapsed') : degraded('subscription_lapsed', 'schedule_stopped'));
+    assert.deepEqual(readState(), before, 'the health read cannot backfill or mutate state');
+    await w.run();
+    assert.deepEqual(await w.health(), degraded('subscription_lapsed'), 'cron recovers the schedule, not the subscription');
+  });
+}
+
 test('upgrade preserves attributable renewals and bounds orphaned legacy warnings', async t => {
   const w = await bridge(t);
   const { id, refreshBefore } = (await w.subscribe(ISSUES, MINUTE)).body.result;

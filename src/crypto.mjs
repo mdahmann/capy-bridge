@@ -48,7 +48,7 @@ export async function signWebhook(secret, id, seconds, body) {
 }
 
 // Reads a request body as text and refuses to hold more than `max` bytes; returns null when it is larger.
-export async function boundedText(request, max) {
+export async function boundedText(request, max, { fatal = false } = {}) {
   if (Number(request.headers.get('Content-Length') ?? 0) > max) return null;
   const reader = request.body?.getReader();
   if (!reader) return '';
@@ -64,5 +64,5 @@ export async function boundedText(request, max) {
   const bytes = new Uint8Array(length);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  return new TextDecoder().decode(bytes);
+  return new TextDecoder('utf-8', { fatal }).decode(bytes);
 }

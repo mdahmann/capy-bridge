@@ -53,3 +53,5 @@ So one outside check of each `/health` address, alerting on anything but 200, co
 2. Check `/health` answers 200.
 
 A previous version must be one made for the same database schema; see [MIGRATIONS.md](MIGRATIONS.md). After any upload, the version before it can keep answering requests for about a minute.
+
+Rolling back to v0.1.2 is safe: it ignores the new `renew_sub:` records, so it cannot report lapses known only to those records. After rolling forward, a subscription deliberately removed during rollback may show `subscription_lapsed`; unsubscribe again using its original connection to clear it.

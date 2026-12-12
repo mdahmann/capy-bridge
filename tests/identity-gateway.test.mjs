@@ -147,6 +147,27 @@ test('HTTP write receipts and ownership settle with the same uncertainty policy'
   });
 });
 
+test('a held 403 with invalid UTF-8 is uncertain with or without ownership', async t => {
+  for (const guarded of [true, false]) await t.test(guarded ? 'owned write' : 'plain write', async t => {
+    const env = identityEnvironment(guarded), f = fakeIdentityCapy(t), crew = await connection(env, 'tundra_crew');
+    const threadId = 'thread_harbor', args = { threadId, text: 'Continue', clientKey: 'send-1' };
+    f.threads.set(threadId, { projectId: HARBOR, messages: [] });
+    if (guarded) {
+      const { worker_id, worker_token } = await crew.worker('Build');
+      await crew.tool('bridge_owner_claim', { worker_id, worker_token, resource_kind: 'thread', resource_id: threadId });
+      args.bridge_owner = { worker_id, worker_token, epoch: 1, request_id: 'send-1' };
+    }
+    const body = Buffer.concat([Buffer.from('{"_tag":"capy/Device'), Buffer.from([0xff]), Buffer.from('ccessDenied","held":true}')]);
+    f.intercept(c => c.method === 'POST' ? new Response(body, { status: 403 }) : null);
+    const answer = (await crew.tool('capy_message_send', args)).structuredContent;
+    assert.deepEqual({ error: answer.error, state: answer.bridge_ownership?.state }, {
+      error: { code: 'upstream_http_error', status: 403, writeMayHaveSucceeded: true },
+      state: guarded ? 'uncertain' : undefined,
+    });
+    assert.equal(f.calls.filter(c => c.method === 'POST').length, 1);
+  });
+});
+
 test('the ownership gateway cannot release a fence on a missing or non-4xx HTTP status', async t => {
   const env = identityEnvironment(), f = fakeIdentityCapy(t), crew = await connection(env, 'tundra_crew');
   const { worker_id, worker_token } = await crew.worker('Build');

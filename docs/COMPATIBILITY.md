@@ -16,6 +16,8 @@ Both `capy_threads_list` and `capy_thread_create` still require `projectId`. Use
 
 If Capy holds a message while device access is pending, the bridge marks the write as uncertain. Do not retry it or submit a replacement. Check the original message in Capy to determine what happened. When `OWNERSHIP_ENABLED` is on, the uncertain write also blocks subsequent owned writes to that thread. The bridge has no automatic reconciliation or unlock path for a held send; resolving device access in Capy does not clear that bridge state. Stop and report the original receipt to the operator.
 
+This uncertainty rule applies to Capy API writes; an HTTP refusal of a direct storage `PUT` during an upload still returns `storage_upload_failed`.
+
 The updated API also lets `capy_issues_list` sort by `order` (`priority`, `status`, `updated`, `created`, `due` or `title`) and `direction` (`asc` or `desc`). The default remains ascending priority. Pass the returned cursor unchanged with the same sort choices for the next page.
 
 ## Earlier API descriptions

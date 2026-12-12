@@ -251,7 +251,7 @@ function labelled(text, name) {
 async function refusal(response, write) {
   let tag, details, readable = false, retry = Number(response.headers.get('Retry-After'));
   try {
-    const text = await boundedText(response, MAX_ERROR_BYTES);
+    const text = await boundedText(response, MAX_ERROR_BYTES, { fatal: true });
     const body = text === null ? undefined : JSON.parse(text);
     readable = text !== null;
     if (ERROR_TAGS.has(body?._tag)) tag = body._tag;
